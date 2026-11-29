@@ -1,0 +1,57 @@
+:root {
+  color-scheme: dark;
+
+  /* Yüzeyler */
+  --bg-page: #141619;
+  --bg-panel: #1b1e23;
+  --bg-elevated: #23272e;
+  --bg-hover: #2b3038;
+  --border-subtle: #2e333c;
+  --border-strong: #3e4551;
+
+  /* Metin */
+  --text-primary: #e6e8ec;
+  --text-secondary: #98a0ad;
+  --text-muted: #6c7482;
+
+  /* Etkileşim & Vurgu */
+  --accent: #5c9ce6;
+  --accent-hover: #71abec;
+  --danger: #cf4a47;
+  --danger-hover: #df5b58;
+  --success: #6ba547;
+
+  /* Satranç Tahtası (Göz yormayan mat koyu-uyumlu tonlar) */
+  --sq-light: #b8b5aa;
+  --sq-dark: #5e6c5f;
+  --sq-coord-on-light: #49544a;
+  --sq-coord-on-dark: #c9c7be;
+  --sq-selected: rgba(92, 156, 230, 0.48);
+  --sq-last-move: rgba(214, 184, 92, 0.36);
+  --sq-check: rgba(207, 74, 71, 0.62);
+  --sq-legal-dot: rgba(20, 22, 25, 0.34);
+
+  /* Eval Bar */
+  --eval-white: #e5e7eb;
+  --eval-black: #26292f;
+
+  /* Rozet Renkleri */
+  --badge-book: #a88865;
+  --badge-brilliant: #22bfa0;
+  --badge-great: #5591c9;
+  --badge-best: #7eb249;
+  --badge-good: #6f9552;
+  --badge-inaccuracy: #d9b036;
+  --badge-mistake: #df842c;
+  --badge-blunder: #ca3a36;
+
+  /* Kaydırma Çubuğu */
+  --scrollbar-thumb: #3c424d;
+  --scrollbar-track: #1b1e23;
+
+  /* Boyut & Tipografi */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
