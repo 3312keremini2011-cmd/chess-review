@@ -14,11 +14,14 @@ import {
 } from '../core/sessionPersistence';
 import { resolveMoveSoundTypes } from '../audio/chessSounds';
 import {
+  SECRET_SUPABASE_KEY_MESSAGE,
   SupabaseGameTransport,
+  diagnoseRealtimeFailure,
   formatRealtimeError,
   generateRoomCode,
   getSupabaseConfig,
   getSupabaseConfigError,
+  isSecretSupabaseKey,
   isSupabaseConfigured,
   isValidRoomCode,
   normalizeRoomCode,
@@ -317,7 +320,7 @@ describe('SupabaseGameTransport', () => {
     expect(mock.getRemovedChannelCount()).toBe(1);
   });
 
-  it('VITE_SUPABASE_URL ve ANON_KEY değerlerini trimler, sonundaki / karakterlerini temizler ve URL hatasını Türkçe bildirir', () => {
+  it('VITE_SUPABASE_URL, ANON_KEY ve PUBLISHABLE_KEY değerlerini trimler, sonundaki / karakterlerini temizler ve URL hatasını Türkçe bildirir', () => {
     const config = getSupabaseConfig({
       VITE_SUPABASE_URL: '  https://demo.supabase.co///  ',
       VITE_SUPABASE_ANON_KEY: '  anon-secret-key  ',
@@ -325,6 +328,15 @@ describe('SupabaseGameTransport', () => {
     expect(config).toEqual({
       url: 'https://demo.supabase.co',
       anonKey: 'anon-secret-key',
+    });
+
+    const publishableConfig = getSupabaseConfig({
+      VITE_SUPABASE_URL: 'https://demo.supabase.co/',
+      VITE_SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_demo_key  ',
+    });
+    expect(publishableConfig).toEqual({
+      url: 'https://demo.supabase.co',
+      anonKey: 'sb_publishable_demo_key',
     });
 
     const badUrlErr = getSupabaseConfigError({
@@ -421,6 +433,152 @@ describe('SupabaseGameTransport', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(transport.getStatus()).toBe('waiting');
       expect(transport.getLastError()).toBeNull();
+
+      transport.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sb_secret_ anahtarını engeller, tırnaklı env değerlerini temizler ve PUBLISHABLE_KEY varken gizli ANON_KEY yerine onu seçer', () => {
+    expect(isSecretSupabaseKey('sb_secret_abc123')).toBe(true);
+    expect(isSecretSupabaseKey('"sb_secret_abc123"')).toBe(true);
+    expect(isSecretSupabaseKey('sb_publishable_abc123')).toBe(false);
+
+    // Sadece sb_secret_ verilmişse tarayıcı bağlantısı baştan reddedilmeli
+    const secretOnlyEnv = {
+      VITE_SUPABASE_URL: 'https://demo.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'sb_secret_exposed_key',
+    };
+    expect(getSupabaseConfigError(secretOnlyEnv)).toBe(
+      SECRET_SUPABASE_KEY_MESSAGE
+    );
+    expect(getSupabaseConfig(secretOnlyEnv)).toBeNull();
+    expect(isSupabaseConfigured(secretOnlyEnv)).toBe(false);
+
+    // Tırnaklı URL ve PUBLISHABLE_KEY temizlenmeli; ANON_KEY sb_secret_ olsa bile PUBLISHABLE_KEY öncelikli olmalı
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const mixedEnv = {
+        VITE_SUPABASE_URL: '"https://demo.supabase.co/"',
+        VITE_SUPABASE_PUBLISHABLE_KEY: "'sb_publishable_valid_key'",
+        VITE_SUPABASE_ANON_KEY: 'sb_secret_old_leaked_key',
+      };
+      expect(getSupabaseConfigError(mixedEnv)).toBeNull();
+      expect(getSupabaseConfig(mixedEnv)).toEqual({
+        url: 'https://demo.supabase.co',
+        anonKey: 'sb_publishable_valid_key',
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('transport failure hatasını doğru sınıflandırır ve HTTP teşhis probu ile 401/200/500/ağ nedenlerini ayırır', async () => {
+    const transportMsg = formatRealtimeError(
+      'CHANNEL_ERROR',
+      new Error('channel error: transport failure'),
+      'RCWW7'
+    );
+    expect(transportMsg).toContain('WebSocket');
+    expect(transportMsg).toContain('RCWW7');
+
+    const config = {
+      url: 'https://demo.supabase.co',
+      anonKey: 'sb_publishable_demo',
+    };
+
+    const auth401 = await diagnoseRealtimeFailure(
+      config,
+      'RCWW7',
+      'CHANNEL_ERROR',
+      new Error('channel error: transport failure'),
+      undefined,
+      vi.fn(async () => new Response('{"message":"Invalid API key"}', { status: 401 })) as unknown as typeof fetch
+    );
+    expect(auth401).toContain('HTTP 401');
+
+    const secret401 = await diagnoseRealtimeFailure(
+      config,
+      'RCWW7',
+      'CHANNEL_ERROR',
+      new Error('channel error: transport failure'),
+      undefined,
+      vi.fn(async () => new Response('Forbidden use of secret API key in browser', { status: 401 })) as unknown as typeof fetch
+    );
+    expect(secret401).toBe(SECRET_SUPABASE_KEY_MESSAGE);
+
+    const wsBlocked200 = await diagnoseRealtimeFailure(
+      config,
+      'RCWW7',
+      'CHANNEL_ERROR',
+      new Error('channel error: transport failure'),
+      undefined,
+      vi.fn(async () => new Response('{}', { status: 200 })) as unknown as typeof fetch
+    );
+    expect(wsBlocked200).toContain('WebSocket (wss://)');
+
+    const server503 = await diagnoseRealtimeFailure(
+      config,
+      'RCWW7',
+      'CHANNEL_ERROR',
+      new Error('channel error: transport failure'),
+      undefined,
+      vi.fn(async () => new Response('Service Unavailable', { status: 503 })) as unknown as typeof fetch
+    );
+    expect(server503).toContain('HTTP 503');
+
+    const netErr = await diagnoseRealtimeFailure(
+      config,
+      'RCWW7',
+      'CHANNEL_ERROR',
+      new Error('channel error: transport failure'),
+      undefined,
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }) as unknown as typeof fetch
+    );
+    expect(netErr).toContain('erişilemedi');
+  });
+
+  it('yeniden deneme beklemesi sırasında eski kanaldan gelen mükerrer CHANNEL_ERROR çağrılarını yoksayar', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createMockSupabaseClient();
+      const transport = new SupabaseGameTransport({
+        roomCode: 'RCWW7',
+        playerColor: 'w',
+        client: mock.client,
+        maxRetries: 2,
+        retryBaseDelayMs: 200,
+      });
+
+      // İlk hata retry 1/2 başlatır ve eski kanalı hemen ayırır
+      mock.triggerSubscribe(
+        'CHANNEL_ERROR',
+        new Error('channel error: transport failure')
+      );
+      expect(transport.getStatus()).toBe('connecting');
+      expect(transport.getLastError()).toContain('(1/2)');
+
+      // Phoenix iç rejoinTimer'ı bekleme süresinde aynı kanaldan tekrar hata fırlatsa bile sayaç artmamalı
+      mock.triggerSubscribe(
+        'CHANNEL_ERROR',
+        new Error('channel error: transport failure')
+      );
+      mock.triggerSubscribe(
+        'CHANNEL_ERROR',
+        new Error('channel error: transport failure')
+      );
+      expect(transport.getStatus()).toBe('connecting');
+      expect(transport.getLastError()).toContain('(1/2)');
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(mock.client.channel).toHaveBeenCalledTimes(2);
+
+      mock.triggerSubscribe('SUBSCRIBED');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(transport.getStatus()).toBe('waiting');
 
       transport.dispose();
     } finally {

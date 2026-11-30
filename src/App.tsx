@@ -265,6 +265,18 @@ export function App() {
     [game, supabaseConfigured, supabaseConfigError]
   );
 
+  const handleRetryConnection = useCallback(() => {
+    setOnlineMeta((prev) => {
+      if (!prev) return prev;
+      setConnectionError(null);
+      setConnectionStatus('connecting');
+      return {
+        ...prev,
+        nonce: Date.now(),
+      };
+    });
+  }, []);
+
   const showEvalBar = game.isReviewMode;
   const boardOrientation: PieceColor = onlineMeta?.playerColor ?? 'w';
   const topColor: PieceColor = boardOrientation === 'w' ? 'b' : 'w';
@@ -368,6 +380,7 @@ export function App() {
           onSelectLocalMode={switchToLocalMode}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          onRetryConnection={handleRetryConnection}
           onLeaveRoom={switchToLocalMode}
           onSelectPly={game.setViewPly}
           onStartReview={game.startReview}

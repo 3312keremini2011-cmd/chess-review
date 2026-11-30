@@ -59,14 +59,36 @@ const VALID_PROMOTIONS: ReadonlySet<string> = new Set(['q', 'r', 'b', 'n']);
 export const DEFAULT_SUBSCRIBE_TIMEOUT_MS = 25_000;
 export const DEFAULT_MAX_RETRIES = 3;
 export const DEFAULT_RETRY_BASE_DELAY_MS = 1_500;
+const STALE_CHANNEL_REMOVE_TIMEOUT_MS = 2_000;
+const DIAGNOSTIC_PROBE_TIMEOUT_MS = 5_000;
 
 export const MISSING_SUPABASE_ENV_MESSAGE =
-  'Online mod için .env dosyasına VITE_SUPABASE_URL ve VITE_SUPABASE_ANON_KEY ekleyin. Yerel mod aktif.';
+  'Online mod için .env dosyasına VITE_SUPABASE_URL ve VITE_SUPABASE_PUBLISHABLE_KEY (veya VITE_SUPABASE_ANON_KEY) ekleyin. Yerel mod aktif.';
 
 export const INVALID_SUPABASE_URL_MESSAGE =
   'Geçersiz Supabase URL formatı. VITE_SUPABASE_URL değeri "https://<proje>.supabase.co" biçiminde olmalıdır.';
 
+export const SECRET_SUPABASE_KEY_MESSAGE =
+  'Güvenlik hatası: Tarayıcıda "sb_secret_..." gizli anahtarı kullanılamaz (Supabase bunu HTTP 401 ile reddeder). Netlify/.env ayarlarında yalnızca "sb_publishable_..." (veya legacy anon) anahtarını kullanın ve açığa çıkan gizli anahtarı Supabase panelinden yenileyin.';
+
 let cachedClient: { key: string; client: SupabaseClient } | null = null;
+let warnedLeakedAnonSecret = false;
+
+function cleanEnvValue(raw?: string): string {
+  const trimmed = raw?.trim() ?? '';
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function isSecretSupabaseKey(key: string): boolean {
+  return /^sb_secret_/i.test(cleanEnvValue(key));
+}
 
 function resolveEnvSource(
   env?: Record<string, string | undefined>
@@ -79,15 +101,39 @@ function resolveEnvSource(
   );
 }
 
+function readSupabaseKey(
+  source?: Record<string, string | undefined>
+): string {
+  const publishable = cleanEnvValue(source?.VITE_SUPABASE_PUBLISHABLE_KEY);
+  const anon = cleanEnvValue(source?.VITE_SUPABASE_ANON_KEY);
+
+  if (publishable && !isSecretSupabaseKey(publishable)) {
+    if (anon && isSecretSupabaseKey(anon) && !warnedLeakedAnonSecret) {
+      warnedLeakedAnonSecret = true;
+      console.warn(
+        '[SupabaseGameTransport] VITE_SUPABASE_ANON_KEY içinde "sb_secret_..." gizli anahtarı tespit edildi. ' +
+          'Bağlantı için VITE_SUPABASE_PUBLISHABLE_KEY kullanılıyor, ancak gizli anahtarı dağıtım ortamından hemen silip Supabase panelinden yenileyin.'
+      );
+    }
+    return publishable;
+  }
+
+  return publishable || anon;
+}
+
 export function getSupabaseConfigError(
   env?: Record<string, string | undefined>
 ): string | null {
   const source = resolveEnvSource(env);
-  const rawUrl = source?.VITE_SUPABASE_URL?.trim() ?? '';
-  const anonKey = source?.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
+  const rawUrl = cleanEnvValue(source?.VITE_SUPABASE_URL);
+  const anonKey = readSupabaseKey(source);
 
   if (!rawUrl || !anonKey) {
     return MISSING_SUPABASE_ENV_MESSAGE;
+  }
+
+  if (isSecretSupabaseKey(anonKey)) {
+    return SECRET_SUPABASE_KEY_MESSAGE;
   }
 
   const cleanedUrl = rawUrl.replace(/\/+$/, '');
@@ -118,8 +164,8 @@ export function getSupabaseConfig(
   }
 
   const source = resolveEnvSource(env);
-  const url = (source?.VITE_SUPABASE_URL?.trim() ?? '').replace(/\/+$/, '');
-  const anonKey = source?.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
+  const url = cleanEnvValue(source?.VITE_SUPABASE_URL).replace(/\/+$/, '');
+  const anonKey = readSupabaseKey(source);
 
   return { url, anonKey };
 }
@@ -139,6 +185,14 @@ export function formatRealtimeError(
   const lower = rawMessage.toLowerCase();
 
   if (
+    lower.includes('sb_secret_') ||
+    lower.includes('secret api key') ||
+    lower.includes('forbidden use of secret')
+  ) {
+    return SECRET_SUPABASE_KEY_MESSAGE;
+  }
+
+  if (
     lower.includes('invalid url') ||
     lower.includes('failed to construct') ||
     lower.includes('err_invalid_url') ||
@@ -151,14 +205,19 @@ export function formatRealtimeError(
     lower.includes('401') ||
     lower.includes('403') ||
     lower.includes('unauthorized') ||
+    lower.includes('http authentication failed') ||
     lower.includes('invalid api key') ||
     lower.includes('jwt') ||
     lower.includes('apikey')
   ) {
-    return 'Supabase kimlik doğrulaması reddedildi. VITE_SUPABASE_ANON_KEY değerinin doğru ve boşluksuz olduğunu kontrol edin.';
+    return 'Supabase kimlik doğrulaması reddedildi. VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY değerinin geçerli bir Publishable/Anon anahtarı olduğunu ve boşluk/tırnak içermediğini kontrol edin.';
   }
 
-  if (channelStatus === 'TIMED_OUT' || lower.includes('timed out') || lower.includes('timeout')) {
+  if (
+    channelStatus === 'TIMED_OUT' ||
+    lower.includes('timed out') ||
+    lower.includes('timeout')
+  ) {
     return `Oda bağlantısı zaman aşımına uğradı (oda: ${roomCode}). İnternet bağlantınızı veya Supabase Realtime servisinin aktif olduğunu kontrol edin.`;
   }
 
@@ -167,14 +226,85 @@ export function formatRealtimeError(
     lower.includes('network') ||
     lower.includes('failed to fetch') ||
     lower.includes('socket') ||
+    lower.includes('transport failure') ||
+    lower.includes('connection lost') ||
     lower.includes('econnrefused') ||
     lower.includes('enotfound') ||
     lower.includes('offline')
   ) {
-    return `WebSocket bağlantısı kurulamadı (oda: ${roomCode}). VITE_SUPABASE_URL adresini, internet bağlantınızı veya güvenlik duvarı/tarayıcı engelleyicilerini kontrol edin.`;
+    return `WebSocket bağlantısı kurulamadı (oda: ${roomCode}). API anahtarını (Publishable/Anon), VITE_SUPABASE_URL adresini veya tarayıcı gizlilik/ağ engelleyicilerini kontrol edin.`;
   }
 
   return `Realtime oda kanalına bağlanılamadı (oda: ${roomCode}). WebSocket bağlantısını ve Supabase Realtime proje ayarlarını kontrol edin.`;
+}
+
+export async function diagnoseRealtimeFailure(
+  config: SupabaseConfig,
+  roomCode: string,
+  channelStatus: string,
+  err: Error | undefined,
+  parentSignal?: AbortSignal,
+  fetchImpl: typeof fetch | undefined = typeof fetch === 'function'
+    ? fetch
+    : undefined
+): Promise<string> {
+  const fallback = formatRealtimeError(channelStatus, err, roomCode);
+  if (!fetchImpl) return fallback;
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return `İnternet bağlantısı çevrimdışı görünüyor (oda: ${roomCode}). Bağlantınızı kontrol edip tekrar deneyin.`;
+  }
+
+  let signal: AbortSignal | undefined = parentSignal;
+  if (
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function'
+  ) {
+    const timeoutSignal = AbortSignal.timeout(DIAGNOSTIC_PROBE_TIMEOUT_MS);
+    signal =
+      parentSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([parentSignal, timeoutSignal])
+        : timeoutSignal;
+  }
+
+  try {
+    const response = await fetchImpl(`${config.url}/auth/v1/settings`, {
+      method: 'GET',
+      headers: { apikey: config.anonKey },
+      signal,
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      let bodyText = '';
+      try {
+        bodyText = (await response.text()).toLowerCase();
+      } catch {
+        // yanıt gövdesi okunamadı
+      }
+      if (bodyText.includes('secret')) {
+        return SECRET_SUPABASE_KEY_MESSAGE;
+      }
+      return `Supabase kimlik doğrulaması reddedildi (HTTP ${response.status}, oda: ${roomCode}). Dağıtım veya .env içindeki VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY anahtarının geçerli bir Publishable/Anon anahtarı olduğunu doğrulayın.`;
+    }
+
+    if (response.status === 404 || response.status >= 500) {
+      return `Supabase sunucusu HTTP ${response.status} yanıtı verdi (oda: ${roomCode}). VITE_SUPABASE_URL adresini ve Supabase projesinin aktif olduğunu kontrol edin.`;
+    }
+
+    if (response.ok) {
+      return `Supabase API erişilebilir ancak WebSocket (wss://) bağlantısı kurulamadı (oda: ${roomCode}). Tarayıcı gizlilik kalkanı, eklentiler, VPN veya ağ güvenlik duvarı WebSocket bağlantısını engelliyor olabilir.`;
+    }
+  } catch (probeErr) {
+    if (
+      probeErr instanceof DOMException &&
+      (probeErr.name === 'AbortError' || probeErr.name === 'TimeoutError')
+    ) {
+      return fallback;
+    }
+    return `Supabase sunucusuna erişilemedi (oda: ${roomCode}). İnternet bağlantınızı, VITE_SUPABASE_URL adresini veya tarayıcı engelleyicilerini kontrol edin.`;
+  }
+
+  return fallback;
 }
 
 function getSharedSupabaseClient(config: SupabaseConfig): SupabaseClient {
@@ -329,10 +459,12 @@ export class SupabaseGameTransport implements GameTransport {
   readonly playerColor: PieceColor;
 
   private readonly client: SupabaseClient;
+  private readonly config: SupabaseConfig | null;
   private readonly clientId: string;
   private readonly subscribeTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly retryBaseDelayMs: number;
+  private readonly disposeController = new AbortController();
 
   private channel: RealtimeChannel | null = null;
   private status: TransportConnectionStatus = 'connecting';
@@ -373,12 +505,14 @@ export class SupabaseGameTransport implements GameTransport {
 
     if (options.client) {
       this.client = options.client;
+      this.config = null;
     } else {
       const configError = getSupabaseConfigError(options.env);
       const config = getSupabaseConfig(options.env);
       if (configError || !config) {
         throw new Error(configError ?? MISSING_SUPABASE_ENV_MESSAGE);
       }
+      this.config = config;
       this.client = getSharedSupabaseClient(config);
     }
 
@@ -420,6 +554,22 @@ export class SupabaseGameTransport implements GameTransport {
     return Array.isArray(existing) ? [...existing] : [];
   }
 
+  private async removeChannelBounded(channel: RealtimeChannel): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        Promise.resolve(this.client.removeChannel(channel)).catch(() => {}),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, STALE_CHANNEL_REMOVE_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
   private async removeStaleChannels(
     extraChannels: RealtimeChannel[] = []
   ): Promise<void> {
@@ -430,7 +580,7 @@ export class SupabaseGameTransport implements GameTransport {
     if (toRemove.size === 0) return;
 
     await Promise.allSettled(
-      Array.from(toRemove).map((ch) => this.client.removeChannel(ch))
+      Array.from(toRemove).map((ch) => this.removeChannelBounded(ch))
     );
   }
 
@@ -479,10 +629,32 @@ export class SupabaseGameTransport implements GameTransport {
   ): void {
     if (this.disposed || this.channel !== failedChannel) return;
 
+    // Eski kanalı hemen ayır ve temizle ki Phoenix iç rejoinTimer'ı yeniden hata üreterek yarışmasın
+    this.channel = null;
+    const cleanupPromise = this.removeStaleChannels([failedChannel]);
     const reason = formatRealtimeError(channelStatus, err, this.roomCode);
 
     if (this.retryCount >= this.maxRetries) {
+      console.error('[SupabaseGameTransport] Realtime oda bağlantısı başarısız:', {
+        roomCode: this.roomCode,
+        channelStatus,
+        error: err,
+      });
       this.setStatus('error', reason);
+
+      if (this.config) {
+        void diagnoseRealtimeFailure(
+          this.config,
+          this.roomCode,
+          channelStatus,
+          err,
+          this.disposeController.signal
+        ).then((diagnosed) => {
+          if (!this.disposed && this.status === 'error') {
+            this.setStatus('error', diagnosed);
+          }
+        });
+      }
       return;
     }
 
@@ -500,8 +672,7 @@ export class SupabaseGameTransport implements GameTransport {
       this.retryTimer = null;
       if (this.disposed) return;
 
-      this.channel = null;
-      void this.removeStaleChannels([failedChannel]).then(() => {
+      void cleanupPromise.then(() => {
         if (!this.disposed) {
           this.openChannel();
         }
@@ -717,6 +888,7 @@ export class SupabaseGameTransport implements GameTransport {
     if (this.disposed) return;
     this.disposed = true;
     this.subscribed = false;
+    this.disposeController.abort();
     this.clearRetryTimer();
     this.pendingBroadcasts.length = 0;
     this.moveHandlers.clear();

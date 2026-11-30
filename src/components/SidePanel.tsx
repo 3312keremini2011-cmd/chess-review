@@ -40,6 +40,7 @@ interface SidePanelProps {
   onSelectLocalMode: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (roomCode: string) => void;
+  onRetryConnection: () => void;
   onLeaveRoom: () => void;
   onSelectPly: (ply: number) => void;
   onStartReview: () => void;
@@ -95,6 +96,7 @@ export function SidePanel({
   onSelectLocalMode,
   onCreateRoom,
   onJoinRoom,
+  onRetryConnection,
   onLeaveRoom,
   onSelectPly,
   onStartReview,
@@ -469,6 +471,16 @@ export function SidePanel({
               <div className="field-error" role="alert">
                 {onlineRoom.errorMessage}
               </div>
+            )}
+            {(onlineRoom.status === 'error' ||
+              onlineRoom.status === 'disconnected') && (
+              <button
+                type="button"
+                className="btn room-retry-btn"
+                onClick={onRetryConnection}
+              >
+                Tekrar Dene
+              </button>
             )}
           </div>
         )}
