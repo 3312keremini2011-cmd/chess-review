@@ -15,17 +15,16 @@ import {
 import {
   defaultTransport,
   generateRoomCode,
+  getSupabaseConfigError,
   isSupabaseConfigured,
   isValidRoomCode,
+  MISSING_SUPABASE_ENV_MESSAGE,
   normalizeRoomCode,
   SupabaseGameTransport,
   type GameTransport,
   type TransportConnectionStatus,
 } from './extensions/transport';
 import { isSoundEnabled, setSoundEnabled } from './audio/chessSounds';
-
-const MISSING_ENV_WARNING =
-  'Online mod için .env dosyasına VITE_SUPABASE_URL ve VITE_SUPABASE_ANON_KEY ekleyin. Yerel mod aktif.';
 
 interface OnlineMeta {
   roomCode: string;
@@ -51,7 +50,10 @@ function createPendingOnlineTransport(playerColor: PieceColor): GameTransport {
   };
 }
 
-function bootstrapInitialSession(supabaseConfigured: boolean): InitialBootstrap {
+function bootstrapInitialSession(
+  supabaseConfigured: boolean,
+  configError: string | null
+): InitialBootstrap {
   const saved = loadOnlineSession();
 
   if (saved && supabaseConfigured) {
@@ -76,15 +78,21 @@ function bootstrapInitialSession(supabaseConfigured: boolean): InitialBootstrap 
     onlineMeta: null,
     initialMoves: [],
     initialResignedBy: null,
-    warning: supabaseConfigured ? null : MISSING_ENV_WARNING,
+    warning: supabaseConfigured
+      ? null
+      : (configError ?? MISSING_SUPABASE_ENV_MESSAGE),
   };
 }
 
 export function App() {
+  const supabaseConfigError = useMemo(() => getSupabaseConfigError(), []);
   const supabaseConfigured = useMemo(() => isSupabaseConfigured(), []);
   const initialRef = useRef<InitialBootstrap | null>(null);
   if (!initialRef.current) {
-    initialRef.current = bootstrapInitialSession(supabaseConfigured);
+    initialRef.current = bootstrapInitialSession(
+      supabaseConfigured,
+      supabaseConfigError
+    );
   }
   const initial = initialRef.current;
 
@@ -100,6 +108,7 @@ export function App() {
     useState<TransportConnectionStatus>(() =>
       initial.onlineMeta ? 'connecting' : 'local'
     );
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [envWarning, setEnvWarning] = useState<string | null>(
     () => initial.warning
   );
@@ -112,6 +121,7 @@ export function App() {
     if (!onlineMeta) {
       setTransport(defaultTransport);
       setConnectionStatus('local');
+      setConnectionError(null);
       return undefined;
     }
 
@@ -120,7 +130,8 @@ export function App() {
       setOnlineMeta(null);
       setTransport(defaultTransport);
       setConnectionStatus('local');
-      setEnvWarning(MISSING_ENV_WARNING);
+      setConnectionError(null);
+      setEnvWarning(supabaseConfigError ?? MISSING_SUPABASE_ENV_MESSAGE);
       return undefined;
     }
 
@@ -130,23 +141,31 @@ export function App() {
         roomCode: onlineMeta.roomCode,
         playerColor: onlineMeta.playerColor,
       });
-    } catch {
+    } catch (err) {
       clearOnlineSession();
       setOnlineMeta(null);
       setTransport(defaultTransport);
       setConnectionStatus('local');
-      setEnvWarning(MISSING_ENV_WARNING);
+      setConnectionError(null);
+      setEnvWarning(
+        err instanceof Error
+          ? err.message
+          : (supabaseConfigError ?? MISSING_SUPABASE_ENV_MESSAGE)
+      );
       return undefined;
     }
 
     setTransport(nextTransport);
-    const unsubStatus = nextTransport.onStatusChange(setConnectionStatus);
+    const unsubStatus = nextTransport.onStatusChange((status, errMsg) => {
+      setConnectionStatus(status);
+      setConnectionError(errMsg ?? null);
+    });
 
     return () => {
       unsubStatus();
       nextTransport.dispose();
     };
-  }, [onlineMeta, supabaseConfigured]);
+  }, [onlineMeta, supabaseConfigured, supabaseConfigError]);
 
   const handleStateChange = useCallback(
     (state: { moves: RecordedMove[]; resignedBy: PieceColor | null }) => {
@@ -180,18 +199,24 @@ export function App() {
     if (!onlineMeta) return;
     clearOnlineSession();
     setOnlineMeta(null);
-    setEnvWarning(supabaseConfigured ? null : MISSING_ENV_WARNING);
+    setConnectionError(null);
+    setEnvWarning(
+      supabaseConfigured
+        ? null
+        : (supabaseConfigError ?? MISSING_SUPABASE_ENV_MESSAGE)
+    );
     game.hydrateGame([], null);
-  }, [game, onlineMeta, supabaseConfigured]);
+  }, [game, onlineMeta, supabaseConfigured, supabaseConfigError]);
 
   const handleCreateRoom = useCallback(() => {
     if (!supabaseConfigured) {
-      setEnvWarning(MISSING_ENV_WARNING);
+      setEnvWarning(supabaseConfigError ?? MISSING_SUPABASE_ENV_MESSAGE);
       return;
     }
 
     const roomCode = generateRoomCode(5);
     setEnvWarning(null);
+    setConnectionError(null);
     setConnectionStatus('connecting');
     setTransport(createPendingOnlineTransport('w'));
     setOnlineMeta({
@@ -207,12 +232,12 @@ export function App() {
       resignedBy: null,
     });
     game.hydrateGame([], null);
-  }, [game, supabaseConfigured]);
+  }, [game, supabaseConfigured, supabaseConfigError]);
 
   const handleJoinRoom = useCallback(
     (rawCode: string) => {
       if (!supabaseConfigured) {
-        setEnvWarning(MISSING_ENV_WARNING);
+        setEnvWarning(supabaseConfigError ?? MISSING_SUPABASE_ENV_MESSAGE);
         return;
       }
 
@@ -220,6 +245,7 @@ export function App() {
       if (!isValidRoomCode(roomCode)) return;
 
       setEnvWarning(null);
+      setConnectionError(null);
       setConnectionStatus('connecting');
       setTransport(createPendingOnlineTransport('b'));
       setOnlineMeta({
@@ -236,7 +262,7 @@ export function App() {
       });
       game.hydrateGame([], null);
     },
-    [game, supabaseConfigured]
+    [game, supabaseConfigured, supabaseConfigError]
   );
 
   const showEvalBar = game.isReviewMode;
@@ -257,6 +283,7 @@ export function App() {
         roomCode: onlineMeta.roomCode,
         playerColor: onlineMeta.playerColor,
         status: connectionStatus,
+        errorMessage: connectionError,
       }
     : null;
 

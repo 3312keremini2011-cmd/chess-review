@@ -70,7 +70,6 @@ function buildBookSet(): Set<string> {
   const positions = new Set<string>();
   for (const line of OPENING_LINES) {
     const chess = new Chess();
-    positions.add(normalizeFenPosition(chess.fen()));
     for (const san of line.split(' ')) {
       try {
         chess.move(san);

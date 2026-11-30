@@ -15,8 +15,10 @@ import {
 import { resolveMoveSoundTypes } from '../audio/chessSounds';
 import {
   SupabaseGameTransport,
+  formatRealtimeError,
   generateRoomCode,
   getSupabaseConfig,
+  getSupabaseConfigError,
   isSupabaseConfigured,
   isValidRoomCode,
   normalizeRoomCode,
@@ -29,7 +31,7 @@ interface MockBroadcastEvent {
   payload: Record<string, unknown>;
 }
 
-function createMockSupabaseClient() {
+function createMockSupabaseClient(initialOpenChannels: unknown[] = []) {
   const broadcastListeners = new Map<
     string,
     Array<(msg: { payload: Record<string, unknown> }) => void>
@@ -37,48 +39,58 @@ function createMockSupabaseClient() {
   const presenceListeners: Array<() => void> = [];
   const sentMessages: MockBroadcastEvent[] = [];
   let presenceState: Record<string, Array<Record<string, unknown>>> = {};
-  let subscribeCallback: ((status: string) => void) | null = null;
+  let subscribeCallback: ((status: string, err?: Error) => void) | null = null;
+  let lastSubscribeTimeout: number | undefined;
   let removedChannelCount = 0;
+  const openChannels: unknown[] = [...initialOpenChannels];
 
-  const mockChannel = {
-    on(
-      type: string,
-      filter: { event: string },
-      cb: (arg: { payload: Record<string, unknown> }) => void
-    ) {
-      if (type === 'broadcast') {
-        const list = broadcastListeners.get(filter.event) ?? [];
-        list.push(cb);
-        broadcastListeners.set(filter.event, list);
-      } else if (type === 'presence') {
-        presenceListeners.push(() => cb({ payload: {} }));
-      }
-      return mockChannel;
-    },
-    subscribe(cb: (status: string) => void) {
-      subscribeCallback = cb;
-      return mockChannel;
-    },
-    async track(_payload: Record<string, unknown>) {
-      return 'ok';
-    },
-    presenceState() {
-      return presenceState;
-    },
-    async send(msg: {
-      type: string;
-      event: string;
-      payload: Record<string, unknown>;
-    }) {
-      sentMessages.push({ event: msg.event, payload: msg.payload });
-      return 'ok';
-    },
+  const createChannelInstance = () => {
+    const mockChannel = {
+      on(
+        type: string,
+        filter: { event: string },
+        cb: (arg: { payload: Record<string, unknown> }) => void
+      ) {
+        if (type === 'broadcast') {
+          const list = broadcastListeners.get(filter.event) ?? [];
+          list.push(cb);
+          broadcastListeners.set(filter.event, list);
+        } else if (type === 'presence') {
+          presenceListeners.push(() => cb({ payload: {} }));
+        }
+        return mockChannel;
+      },
+      subscribe(cb: (status: string, err?: Error) => void, timeout?: number) {
+        subscribeCallback = cb;
+        lastSubscribeTimeout = timeout;
+        return mockChannel;
+      },
+      async track(_payload: Record<string, unknown>) {
+        return 'ok';
+      },
+      presenceState() {
+        return presenceState;
+      },
+      async send(msg: {
+        type: string;
+        event: string;
+        payload: Record<string, unknown>;
+      }) {
+        sentMessages.push({ event: msg.event, payload: msg.payload });
+        return 'ok';
+      },
+    };
+    openChannels.push(mockChannel);
+    return mockChannel;
   };
 
   const client = {
-    channel: vi.fn(() => mockChannel),
-    removeChannel: vi.fn(async () => {
+    channel: vi.fn(() => createChannelInstance()),
+    getChannels: vi.fn(() => [...openChannels]),
+    removeChannel: vi.fn(async (ch: unknown) => {
       removedChannelCount++;
+      const idx = openChannels.indexOf(ch);
+      if (idx >= 0) openChannels.splice(idx, 1);
       return 'ok';
     }),
   } as unknown as SupabaseClient;
@@ -87,8 +99,9 @@ function createMockSupabaseClient() {
     client,
     sentMessages,
     getRemovedChannelCount: () => removedChannelCount,
-    triggerSubscribe(status: string) {
-      subscribeCallback?.(status);
+    getLastSubscribeTimeout: () => lastSubscribeTimeout,
+    triggerSubscribe(status: string, err?: Error) {
+      subscribeCallback?.(status, err);
     },
     emitBroadcast(event: string, payload: Record<string, unknown>) {
       const list = broadcastListeners.get(event) ?? [];
@@ -302,5 +315,116 @@ describe('SupabaseGameTransport', () => {
 
     transport.dispose();
     expect(mock.getRemovedChannelCount()).toBe(1);
+  });
+
+  it('VITE_SUPABASE_URL ve ANON_KEY değerlerini trimler, sonundaki / karakterlerini temizler ve URL hatasını Türkçe bildirir', () => {
+    const config = getSupabaseConfig({
+      VITE_SUPABASE_URL: '  https://demo.supabase.co///  ',
+      VITE_SUPABASE_ANON_KEY: '  anon-secret-key  ',
+    });
+    expect(config).toEqual({
+      url: 'https://demo.supabase.co',
+      anonKey: 'anon-secret-key',
+    });
+
+    const badUrlErr = getSupabaseConfigError({
+      VITE_SUPABASE_URL: 'ftp://demo.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'anon-key',
+    });
+    expect(badUrlErr).toContain('URL formatı');
+
+    const networkMsg = formatRealtimeError(
+      'CHANNEL_ERROR',
+      new Error('Network error'),
+      'K7P3M'
+    );
+    expect(networkMsg).not.toBe('Network error');
+    expect(networkMsg).toContain('WebSocket');
+
+    const timeoutMsg = formatRealtimeError('TIMED_OUT', undefined, 'K7P3M');
+    expect(timeoutMsg).toContain('zaman aşımına');
+  });
+
+  it('yeni kanala bağlanmadan önce açık kalan eski kanalları temizler ve TIMED_OUT/CHANNEL_ERROR sonrası otomatik yeniden dener', async () => {
+    vi.useFakeTimers();
+    try {
+      const staleChannel = { topic: 'realtime:chess-room-OLD01' };
+      const mock = createMockSupabaseClient([staleChannel]);
+
+      const transport = new SupabaseGameTransport({
+        roomCode: 'K7P3M',
+        playerColor: 'w',
+        client: mock.client,
+        maxRetries: 2,
+        retryBaseDelayMs: 100,
+      });
+
+      // Eski kanal removeChannel ile temizlenip ardından yeni kanal açılmalı
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mock.getRemovedChannelCount()).toBe(1);
+      expect(mock.client.channel).toHaveBeenCalledTimes(1);
+      expect(mock.getLastSubscribeTimeout()).toBeGreaterThanOrEqual(20_000);
+
+      const events: Array<{
+        status: TransportConnectionStatus;
+        error?: string | null;
+      }> = [];
+      transport.onStatusChange((status, error) => events.push({ status, error }));
+
+      // 1. deneme TIMED_OUT -> otomatik yeniden deneme başlamalı (henüz error değil)
+      mock.triggerSubscribe('TIMED_OUT');
+      expect(transport.getStatus()).toBe('connecting');
+      expect(transport.getLastError()).toContain('yeniden deneniyor (1/2)');
+
+      await vi.advanceTimersByTimeAsync(100);
+      expect(mock.client.channel).toHaveBeenCalledTimes(2);
+
+      // 2. deneme CHANNEL_ERROR -> 2. retry başlamalı
+      mock.triggerSubscribe('CHANNEL_ERROR', new Error('Network error'));
+      expect(transport.getStatus()).toBe('connecting');
+      expect(transport.getLastError()).toContain('yeniden deneniyor (2/2)');
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(mock.client.channel).toHaveBeenCalledTimes(3);
+
+      // 3. deneme de başarısız olunca genel 'Network error' yerine net Türkçe mesajla error durumuna geçmeli
+      mock.triggerSubscribe('CHANNEL_ERROR', new Error('Network error'));
+      expect(transport.getStatus()).toBe('error');
+      expect(transport.getLastError()).toContain('WebSocket');
+      expect(transport.getLastError()).not.toBe('Network error');
+
+      transport.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('geçici TIMED_OUT sonrasında yeniden denemede SUBSCRIBED olunca başarıyla toparlanır', async () => {
+    vi.useFakeTimers();
+    try {
+      const mock = createMockSupabaseClient();
+      const transport = new SupabaseGameTransport({
+        roomCode: 'M9Q4R',
+        playerColor: 'b',
+        client: mock.client,
+        maxRetries: 2,
+        retryBaseDelayMs: 50,
+      });
+
+      mock.triggerSubscribe('TIMED_OUT');
+      expect(transport.getStatus()).toBe('connecting');
+
+      await vi.advanceTimersByTimeAsync(50);
+      expect(mock.client.channel).toHaveBeenCalledTimes(2);
+
+      mock.triggerSubscribe('SUBSCRIBED');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(transport.getStatus()).toBe('waiting');
+      expect(transport.getLastError()).toBeNull();
+
+      transport.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

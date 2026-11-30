@@ -17,6 +17,7 @@ export interface OnlineRoomInfo {
   roomCode: string;
   playerColor: PieceColor;
   status: TransportConnectionStatus;
+  errorMessage?: string | null;
 }
 
 interface SidePanelProps {
@@ -459,9 +460,16 @@ export function SidePanel({
                 aria-hidden="true"
               />
               <span className="room-conn-text">
-                {CONNECTION_LABELS[onlineRoom.status]}
+                {onlineRoom.status === 'connecting' && onlineRoom.errorMessage
+                  ? onlineRoom.errorMessage
+                  : CONNECTION_LABELS[onlineRoom.status]}
               </span>
             </div>
+            {onlineRoom.status === 'error' && onlineRoom.errorMessage && (
+              <div className="field-error" role="alert">
+                {onlineRoom.errorMessage}
+              </div>
+            )}
           </div>
         )}
       </div>

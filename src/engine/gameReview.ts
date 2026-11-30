@@ -74,7 +74,9 @@ export async function runGameReview({
   try {
     await client.init(DEFAULT_MULTIPV);
 
-    const fens: string[] = [START_FEN, ...moves.map((m) => m.fenAfter)];
+    const initialFen = moves.length > 0 ? moves[0].fenBefore : START_FEN;
+    const fens: string[] = [initialFen, ...moves.map((m) => m.fenAfter)];
+    const evalCache = new Map<string, PositionEval>();
     const evals: PositionEval[] = [];
 
     for (let i = 0; i < fens.length; i++) {
@@ -89,11 +91,19 @@ export async function runGameReview({
       });
 
       const fen = fens[i];
+      const cached = evalCache.get(fen);
+      if (cached) {
+        evals.push(cached);
+        continue;
+      }
+
       const terminal = evaluateTerminalPosition(fen);
       if (terminal) {
+        evalCache.set(fen, terminal);
         evals.push(terminal);
       } else {
         const evaluated = await client.evaluatePosition(fen, depth, signal);
+        evalCache.set(fen, evaluated);
         evals.push(evaluated);
       }
     }

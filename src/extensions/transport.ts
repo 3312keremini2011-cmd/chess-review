@@ -47,36 +47,79 @@ export interface SupabaseTransportOptions {
   playerColor: PieceColor;
   client?: SupabaseClient;
   env?: Record<string, string | undefined>;
+  subscribeTimeoutMs?: number;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
 }
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const SQUARE_PATTERN = /^[a-h][1-8]$/;
 const VALID_PROMOTIONS: ReadonlySet<string> = new Set(['q', 'r', 'b', 'n']);
 
+export const DEFAULT_SUBSCRIBE_TIMEOUT_MS = 25_000;
+export const DEFAULT_MAX_RETRIES = 3;
+export const DEFAULT_RETRY_BASE_DELAY_MS = 1_500;
+
+export const MISSING_SUPABASE_ENV_MESSAGE =
+  'Online mod için .env dosyasına VITE_SUPABASE_URL ve VITE_SUPABASE_ANON_KEY ekleyin. Yerel mod aktif.';
+
+export const INVALID_SUPABASE_URL_MESSAGE =
+  'Geçersiz Supabase URL formatı. VITE_SUPABASE_URL değeri "https://<proje>.supabase.co" biçiminde olmalıdır.';
+
 let cachedClient: { key: string; client: SupabaseClient } | null = null;
+
+function resolveEnvSource(
+  env?: Record<string, string | undefined>
+): Record<string, string | undefined> | undefined {
+  return (
+    env ??
+    (typeof import.meta !== 'undefined'
+      ? (import.meta.env as Record<string, string | undefined> | undefined)
+      : undefined)
+  );
+}
+
+export function getSupabaseConfigError(
+  env?: Record<string, string | undefined>
+): string | null {
+  const source = resolveEnvSource(env);
+  const rawUrl = source?.VITE_SUPABASE_URL?.trim() ?? '';
+  const anonKey = source?.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
+
+  if (!rawUrl || !anonKey) {
+    return MISSING_SUPABASE_ENV_MESSAGE;
+  }
+
+  const cleanedUrl = rawUrl.replace(/\/+$/, '');
+  if (!cleanedUrl || /\s/.test(cleanedUrl)) {
+    return INVALID_SUPABASE_URL_MESSAGE;
+  }
+
+  try {
+    const parsed = new URL(cleanedUrl);
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      !parsed.hostname
+    ) {
+      return INVALID_SUPABASE_URL_MESSAGE;
+    }
+  } catch {
+    return INVALID_SUPABASE_URL_MESSAGE;
+  }
+
+  return null;
+}
 
 export function getSupabaseConfig(
   env?: Record<string, string | undefined>
 ): SupabaseConfig | null {
-  const source =
-    env ??
-    (typeof import.meta !== 'undefined'
-      ? (import.meta.env as Record<string, string | undefined> | undefined)
-      : undefined);
-
-  const url = source?.VITE_SUPABASE_URL?.trim() ?? '';
-  const anonKey = source?.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
-
-  if (!url || !anonKey) return null;
-
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null;
-    }
-  } catch {
+  if (getSupabaseConfigError(env) !== null) {
     return null;
   }
+
+  const source = resolveEnvSource(env);
+  const url = (source?.VITE_SUPABASE_URL?.trim() ?? '').replace(/\/+$/, '');
+  const anonKey = source?.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
 
   return { url, anonKey };
 }
@@ -85,6 +128,53 @@ export function isSupabaseConfigured(
   env?: Record<string, string | undefined>
 ): boolean {
   return getSupabaseConfig(env) !== null;
+}
+
+export function formatRealtimeError(
+  channelStatus: string,
+  err: Error | undefined,
+  roomCode: string
+): string {
+  const rawMessage = err?.message?.trim() ?? '';
+  const lower = rawMessage.toLowerCase();
+
+  if (
+    lower.includes('invalid url') ||
+    lower.includes('failed to construct') ||
+    lower.includes('err_invalid_url') ||
+    lower.includes('protocol')
+  ) {
+    return INVALID_SUPABASE_URL_MESSAGE;
+  }
+
+  if (
+    lower.includes('401') ||
+    lower.includes('403') ||
+    lower.includes('unauthorized') ||
+    lower.includes('invalid api key') ||
+    lower.includes('jwt') ||
+    lower.includes('apikey')
+  ) {
+    return 'Supabase kimlik doğrulaması reddedildi. VITE_SUPABASE_ANON_KEY değerinin doğru ve boşluksuz olduğunu kontrol edin.';
+  }
+
+  if (channelStatus === 'TIMED_OUT' || lower.includes('timed out') || lower.includes('timeout')) {
+    return `Oda bağlantısı zaman aşımına uğradı (oda: ${roomCode}). İnternet bağlantınızı veya Supabase Realtime servisinin aktif olduğunu kontrol edin.`;
+  }
+
+  if (
+    lower.includes('websocket') ||
+    lower.includes('network') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('socket') ||
+    lower.includes('econnrefused') ||
+    lower.includes('enotfound') ||
+    lower.includes('offline')
+  ) {
+    return `WebSocket bağlantısı kurulamadı (oda: ${roomCode}). VITE_SUPABASE_URL adresini, internet bağlantınızı veya güvenlik duvarı/tarayıcı engelleyicilerini kontrol edin.`;
+  }
+
+  return `Realtime oda kanalına bağlanılamadı (oda: ${roomCode}). WebSocket bağlantısını ve Supabase Realtime proje ayarlarını kontrol edin.`;
 }
 
 function getSharedSupabaseClient(config: SupabaseConfig): SupabaseClient {
@@ -99,6 +189,8 @@ function getSharedSupabaseClient(config: SupabaseConfig): SupabaseClient {
       autoRefreshToken: false,
     },
     realtime: {
+      timeout: DEFAULT_SUBSCRIBE_TIMEOUT_MS,
+      heartbeatIntervalMs: 15_000,
       params: {
         eventsPerSecond: 10,
       },
@@ -237,17 +329,23 @@ export class SupabaseGameTransport implements GameTransport {
   readonly playerColor: PieceColor;
 
   private readonly client: SupabaseClient;
-  private readonly channel: RealtimeChannel;
   private readonly clientId: string;
+  private readonly subscribeTimeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
 
+  private channel: RealtimeChannel | null = null;
   private status: TransportConnectionStatus = 'connecting';
+  private lastError: string | null = null;
   private subscribed = false;
   private disposed = false;
+  private retryCount = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly moveHandlers = new Set<(move: MoveAttempt) => void>();
   private readonly resignHandlers = new Set<(side: PieceColor) => void>();
   private readonly statusHandlers = new Set<
-    (status: TransportConnectionStatus) => void
+    (status: TransportConnectionStatus, errorMessage?: string | null) => void
   >();
   private readonly syncRequestHandlers = new Set<() => void>();
   private readonly syncStateHandlers = new Set<
@@ -267,34 +365,42 @@ export class SupabaseGameTransport implements GameTransport {
     this.roomCode = normalized;
     this.playerColor = options.playerColor;
     this.clientId = createClientId();
+    this.subscribeTimeoutMs =
+      options.subscribeTimeoutMs ?? DEFAULT_SUBSCRIBE_TIMEOUT_MS;
+    this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    this.retryBaseDelayMs =
+      options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
 
     if (options.client) {
       this.client = options.client;
     } else {
+      const configError = getSupabaseConfigError(options.env);
       const config = getSupabaseConfig(options.env);
-      if (!config) {
-        throw new Error(
-          'Supabase yapılandırması eksik (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).'
-        );
+      if (configError || !config) {
+        throw new Error(configError ?? MISSING_SUPABASE_ENV_MESSAGE);
       }
       this.client = getSharedSupabaseClient(config);
     }
 
-    this.channel = this.client.channel(`chess-room-${this.roomCode}`, {
-      config: {
-        broadcast: { self: false, ack: true },
-        presence: { key: this.clientId },
-      },
-    });
-
-    this.attachListeners();
+    this.startConnection();
   }
 
-  private setStatus(next: TransportConnectionStatus): void {
-    if (this.status === next) return;
+  private clearRetryTimer(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  private setStatus(
+    next: TransportConnectionStatus,
+    errorMessage: string | null = null
+  ): void {
+    if (this.status === next && this.lastError === errorMessage) return;
     this.status = next;
+    this.lastError = errorMessage;
     for (const handler of this.statusHandlers) {
-      handler(next);
+      handler(next, errorMessage);
     }
   }
 
@@ -302,10 +408,50 @@ export class SupabaseGameTransport implements GameTransport {
     return this.status;
   }
 
-  private evaluatePresence(): void {
-    if (this.disposed || !this.subscribed) return;
+  getLastError(): string | null {
+    return this.lastError;
+  }
+
+  private getOpenChannels(): RealtimeChannel[] {
+    if (typeof this.client.getChannels !== 'function') {
+      return [];
+    }
+    const existing = this.client.getChannels();
+    return Array.isArray(existing) ? [...existing] : [];
+  }
+
+  private async removeStaleChannels(
+    extraChannels: RealtimeChannel[] = []
+  ): Promise<void> {
+    const toRemove = new Set<RealtimeChannel>(extraChannels);
+    for (const ch of this.getOpenChannels()) {
+      toRemove.add(ch);
+    }
+    if (toRemove.size === 0) return;
+
+    await Promise.allSettled(
+      Array.from(toRemove).map((ch) => this.client.removeChannel(ch))
+    );
+  }
+
+  private startConnection(): void {
+    const existing = this.getOpenChannels();
+    if (existing.length > 0) {
+      void this.removeStaleChannels(existing).then(() => {
+        if (!this.disposed) {
+          this.openChannel();
+        }
+      });
+      return;
+    }
+
+    this.openChannel();
+  }
+
+  private evaluatePresence(channel: RealtimeChannel): void {
+    if (this.disposed || !this.subscribed || this.channel !== channel) return;
     const opponentColor: PieceColor = this.playerColor === 'w' ? 'b' : 'w';
-    const presenceState = this.channel.presenceState<Record<string, unknown>>();
+    const presenceState = channel.presenceState<Record<string, unknown>>();
     let opponentPresent = false;
 
     for (const entries of Object.values(presenceState)) {
@@ -323,13 +469,60 @@ export class SupabaseGameTransport implements GameTransport {
       if (opponentPresent) break;
     }
 
-    this.setStatus(opponentPresent ? 'connected' : 'waiting');
+    this.setStatus(opponentPresent ? 'connected' : 'waiting', null);
   }
 
-  private attachListeners(): void {
-    this.channel
+  private scheduleRetry(
+    failedChannel: RealtimeChannel,
+    channelStatus: string,
+    err?: Error
+  ): void {
+    if (this.disposed || this.channel !== failedChannel) return;
+
+    const reason = formatRealtimeError(channelStatus, err, this.roomCode);
+
+    if (this.retryCount >= this.maxRetries) {
+      this.setStatus('error', reason);
+      return;
+    }
+
+    this.retryCount += 1;
+    const attempt = this.retryCount;
+    const delayMs = this.retryBaseDelayMs * attempt;
+
+    this.setStatus(
+      'connecting',
+      `Bağlantı yeniden deneniyor (${attempt}/${this.maxRetries})...`
+    );
+
+    this.clearRetryTimer();
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.disposed) return;
+
+      this.channel = null;
+      void this.removeStaleChannels([failedChannel]).then(() => {
+        if (!this.disposed) {
+          this.openChannel();
+        }
+      });
+    }, delayMs);
+  }
+
+  private openChannel(): void {
+    if (this.disposed) return;
+
+    const channel = this.client.channel(`chess-room-${this.roomCode}`, {
+      config: {
+        broadcast: { self: false, ack: true },
+        presence: { key: this.clientId },
+      },
+    });
+    this.channel = channel;
+
+    channel
       .on('broadcast', { event: 'move' }, ({ payload }) => {
-        if (this.disposed) return;
+        if (this.disposed || this.channel !== channel) return;
         const parsed = parseRemoteMovePayload(payload);
         if (!parsed || parsed.senderId === this.clientId) return;
         for (const handler of this.moveHandlers) {
@@ -337,7 +530,7 @@ export class SupabaseGameTransport implements GameTransport {
         }
       })
       .on('broadcast', { event: 'resign' }, ({ payload }) => {
-        if (this.disposed) return;
+        if (this.disposed || this.channel !== channel) return;
         const parsed = parseRemoteResignPayload(payload);
         if (!parsed || parsed.senderId === this.clientId) return;
         for (const handler of this.resignHandlers) {
@@ -345,7 +538,7 @@ export class SupabaseGameTransport implements GameTransport {
         }
       })
       .on('broadcast', { event: 'sync_request' }, ({ payload }) => {
-        if (this.disposed) return;
+        if (this.disposed || this.channel !== channel) return;
         const senderId =
           payload && typeof payload === 'object'
             ? (payload as Record<string, unknown>).senderId
@@ -356,7 +549,7 @@ export class SupabaseGameTransport implements GameTransport {
         }
       })
       .on('broadcast', { event: 'sync_state' }, ({ payload }) => {
-        if (this.disposed) return;
+        if (this.disposed || this.channel !== channel) return;
         const parsed = parseRemoteSyncPayload(payload);
         if (!parsed || parsed.senderId === this.clientId) return;
         for (const handler of this.syncStateHandlers) {
@@ -364,27 +557,29 @@ export class SupabaseGameTransport implements GameTransport {
         }
       })
       .on('presence', { event: 'sync' }, () => {
-        this.evaluatePresence();
+        this.evaluatePresence(channel);
       })
       .on('presence', { event: 'join' }, () => {
-        this.evaluatePresence();
+        this.evaluatePresence(channel);
       })
       .on('presence', { event: 'leave' }, () => {
-        this.evaluatePresence();
+        this.evaluatePresence(channel);
       })
-      .subscribe((channelStatus) => {
-        if (this.disposed) return;
+      .subscribe((channelStatus, err) => {
+        if (this.disposed || this.channel !== channel) return;
 
         if (channelStatus === 'SUBSCRIBED') {
+          this.retryCount = 0;
+          this.clearRetryTimer();
           this.subscribed = true;
-          this.setStatus('waiting');
-          void this.channel
+          this.setStatus('waiting', null);
+          void channel
             .track({
               clientId: this.clientId,
               side: this.playerColor,
             })
             .catch(() => {});
-          this.evaluatePresence();
+          this.evaluatePresence(channel);
           void this.flushPendingBroadcasts();
           void this.requestSync();
         } else if (
@@ -392,12 +587,12 @@ export class SupabaseGameTransport implements GameTransport {
           channelStatus === 'TIMED_OUT'
         ) {
           this.subscribed = false;
-          this.setStatus('error');
+          this.scheduleRetry(channel, channelStatus, err);
         } else if (channelStatus === 'CLOSED') {
           this.subscribed = false;
-          this.setStatus('disconnected');
+          this.setStatus('disconnected', null);
         }
-      });
+      }, this.subscribeTimeoutMs);
   }
 
   private async sendBroadcast(
@@ -411,7 +606,7 @@ export class SupabaseGameTransport implements GameTransport {
       senderId: this.clientId,
     };
 
-    if (!this.subscribed) {
+    if (!this.subscribed || !this.channel) {
       this.pendingBroadcasts.push({ event, payload: fullPayload });
       return true;
     }
@@ -429,8 +624,13 @@ export class SupabaseGameTransport implements GameTransport {
   }
 
   private async flushPendingBroadcasts(): Promise<void> {
-    if (!this.subscribed || this.disposed) return;
-    while (this.pendingBroadcasts.length > 0 && this.subscribed && !this.disposed) {
+    if (!this.subscribed || this.disposed || !this.channel) return;
+    while (
+      this.pendingBroadcasts.length > 0 &&
+      this.subscribed &&
+      !this.disposed &&
+      this.channel
+    ) {
       const next = this.pendingBroadcasts.shift();
       if (!next) break;
       try {
@@ -440,7 +640,7 @@ export class SupabaseGameTransport implements GameTransport {
           payload: next.payload,
         });
       } catch {
-        // ignore transient errors
+        // geçici ağ hatalarını yoksay
       }
     }
   }
@@ -487,10 +687,13 @@ export class SupabaseGameTransport implements GameTransport {
   }
 
   onStatusChange(
-    handler: (status: TransportConnectionStatus) => void
+    handler: (
+      status: TransportConnectionStatus,
+      errorMessage?: string | null
+    ) => void
   ): () => void {
     this.statusHandlers.add(handler);
-    handler(this.status);
+    handler(this.status, this.lastError);
     return () => {
       this.statusHandlers.delete(handler);
     };
@@ -514,13 +717,18 @@ export class SupabaseGameTransport implements GameTransport {
     if (this.disposed) return;
     this.disposed = true;
     this.subscribed = false;
+    this.clearRetryTimer();
     this.pendingBroadcasts.length = 0;
     this.moveHandlers.clear();
     this.resignHandlers.clear();
     this.statusHandlers.clear();
     this.syncRequestHandlers.clear();
     this.syncStateHandlers.clear();
-    void this.client.removeChannel(this.channel);
+    const activeChannel = this.channel;
+    this.channel = null;
+    if (activeChannel) {
+      void this.client.removeChannel(activeChannel);
+    }
   }
 }
 
