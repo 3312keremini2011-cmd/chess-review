@@ -308,7 +308,8 @@ export interface ClassifyMoveOutput {
 
 /**
  * Zaten tamamen kayıp (Win% < 10) veya zorunlu mat altındaki pozisyonlarda
- * doğruluğun otomatik %100'e şişmesini sürekli (uçurumsuz) bir tavanla sınırlar.
+ * doğruluğun otomatik %100'e şişmesini sürekli (uçurumsuz) bir tavanla sınırlar;
+ * kaybeden tarafın sonraki düzgün savunma hamlelerini aşırı ezmez.
  */
 function applyLostPositionAccuracyCap(
   rawAccuracy: number,
@@ -316,13 +317,14 @@ function applyLostPositionAccuracyCap(
   mateBefore: number | null
 ): number {
   if (mateBefore !== null && mateBefore < 0) {
-    // Kaçınılmaz -M1'de tavan %25, daha uzun zorunlu mat savunmalarında %35
-    const mateCap = Math.abs(mateBefore) === 1 ? 25 : 35;
+    // Kaçınılmaz -M1'de tavan %42, daha uzun zorunlu mat savunmalarında %55
+    // (Matı hızlandıran hamleler düşük rawAccuracy nedeniyle yine düşük kalır)
+    const mateCap = Math.abs(mateBefore) === 1 ? 42 : 55;
     return Math.min(rawAccuracy, mateCap);
   }
   if (winBeforeMover < 10) {
-    // Win% = 0 -> %35, Win% = 10 -> %100 (sürekli geçiş, eşik sıçraması yok)
-    const lostCap = 35 + winBeforeMover * 6.5;
+    // Win% = 0 -> %50, Win% = 10 -> %100 (sürekli geçiş, eşik sıçraması yok)
+    const lostCap = 50 + winBeforeMover * 5.0;
     return Math.min(rawAccuracy, lostCap);
   }
   return rawAccuracy;
@@ -596,8 +598,8 @@ export function computeSideStats(
   }
 
   // Chess.com CAPS / Lichess yaklaşımı:
-  // Hata ve kritik hamlelere daha yüksek ağırlık veren ağırlıklı ortalama (%55)
-  // ile büyük hatalara duyarlı harmonik ortalamayı (%45) harmanlar.
+  // Ağırlıklı ortalama (%72) ile büyük hatalara duyarlı harmonik ortalamayı (%28, taban 20)
+  // harmanlar; tek bir büyük hata cezalandırılır ancak kalan düzgün hamleleri tamamen ezmez.
   let weightSum = 0;
   let weightedAccSum = 0;
   let harmonicDenom = 0;
@@ -610,7 +612,7 @@ export function computeSideStats(
       m.classification === 'book' ? 0.5 : 1 + (100 - safeAcc) / 100;
     weightSum += weight;
     weightedAccSum += safeAcc * weight;
-    harmonicDenom += weight / Math.max(10, safeAcc);
+    harmonicDenom += weight / Math.max(20, safeAcc);
   }
 
   if (weightSum <= 0 || weightedAccSum <= 0) {
@@ -619,7 +621,7 @@ export function computeSideStats(
 
   const weightedMean = weightedAccSum / weightSum;
   const harmonicMean = weightSum / harmonicDenom;
-  const blended = 0.55 * weightedMean + 0.45 * harmonicMean;
+  const blended = 0.72 * weightedMean + 0.28 * harmonicMean;
   const accuracy = Math.round(Math.max(0, Math.min(100, blended)) * 10) / 10;
 
   return { accuracy, counts };

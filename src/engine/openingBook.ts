@@ -62,30 +62,62 @@ const OPENING_LINES: string[] = [
 ];
 
 let cachedBookPositions: Set<string> | null = null;
+let cachedBookMoves: Map<string, string[]> | null = null;
 
 export function normalizeFenPosition(fen: string): string {
   return fen.trim().split(/\s+/).slice(0, 4).join(' ');
 }
 
-function buildBookSet(): Set<string> {
+function buildBookData(): {
+  positions: Set<string>;
+  movesByFen: Map<string, string[]>;
+} {
   const positions = new Set<string>();
+  const movesByFen = new Map<string, Set<string>>();
+
   for (const line of OPENING_LINES) {
     const chess = new Chess();
     for (const san of line.split(' ')) {
       try {
-        chess.move(san);
+        const beforeKey = normalizeFenPosition(chess.fen());
+        const move = chess.move(san);
+        if (!move) break;
+        const uci = `${move.from}${move.to}${move.promotion ?? ''}`;
+        let bucket = movesByFen.get(beforeKey);
+        if (!bucket) {
+          bucket = new Set<string>();
+          movesByFen.set(beforeKey, bucket);
+        }
+        bucket.add(uci);
         positions.add(normalizeFenPosition(chess.fen()));
       } catch {
         break;
       }
     }
   }
-  return positions;
+
+  const normalizedMoves = new Map<string, string[]>();
+  for (const [key, set] of movesByFen.entries()) {
+    normalizedMoves.set(key, Array.from(set));
+  }
+
+  return { positions, movesByFen: normalizedMoves };
+}
+
+function ensureBookLoaded(): void {
+  if (!cachedBookPositions || !cachedBookMoves) {
+    const data = buildBookData();
+    cachedBookPositions = data.positions;
+    cachedBookMoves = data.movesByFen;
+  }
 }
 
 export function isBookPosition(fen: string): boolean {
-  if (!cachedBookPositions) {
-    cachedBookPositions = buildBookSet();
-  }
-  return cachedBookPositions.has(normalizeFenPosition(fen));
+  ensureBookLoaded();
+  return cachedBookPositions!.has(normalizeFenPosition(fen));
+}
+
+export function getBookMovesForFen(fen: string): string[] {
+  ensureBookLoaded();
+  return cachedBookMoves!.get(normalizeFenPosition(fen)) ?? [];
 }

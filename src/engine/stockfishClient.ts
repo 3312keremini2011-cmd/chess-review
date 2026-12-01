@@ -142,6 +142,13 @@ export function selectConsistentPvLines(
   return { lines: ordered, primaryLine: ordered[0] };
 }
 
+export interface StockfishStrengthOptions {
+  limitStrength: boolean;
+  elo?: number;
+  skillLevel?: number;
+  multipv?: number;
+}
+
 /**
  * Single-threaded Stockfish 19 Lite WASM Web Worker istemcisi.
  * SharedArrayBuffer veya COOP/COEP başlığı gerektirmez.
@@ -193,6 +200,8 @@ export class StockfishClient {
       };
 
       await this.waitForToken('uci', 'uciok', 15_000, signal);
+      this.send('setoption name UCI_LimitStrength value false');
+      this.send('setoption name Skill Level value 20');
       this.send(`setoption name MultiPV value ${multipv}`);
       this.send('ucinewgame');
       await this.waitForToken('isready', 'readyok', 10_000, signal);
@@ -203,6 +212,77 @@ export class StockfishClient {
       this.terminate();
       throw err;
     }
+  }
+
+  /**
+   * Bot veya tam güç analizi için motor güç seçeneklerini (UCI_LimitStrength, UCI_Elo, Skill Level, MultiPV)
+   * sıraya alarak güvenli biçimde uygular.
+   */
+  setStrength(
+    options: StockfishStrengthOptions,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const run = this.pendingOp.then(() =>
+      this.setStrengthSerial(options, signal)
+    );
+    this.pendingOp = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async setStrengthSerial(
+    options: StockfishStrengthOptions,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const targetMultiPv = options.multipv ?? this.currentMultiPv;
+    if (!this.worker || !this.isReady) {
+      await this.init(targetMultiPv, signal);
+    }
+    if (signal?.aborted) {
+      throw new DOMException('Analiz iptal edildi', 'AbortError');
+    }
+
+    if (this.needsSync) {
+      await this.waitForToken('isready', 'readyok', 10_000, signal);
+      this.needsSync = false;
+    }
+
+    this.send(
+      `setoption name UCI_LimitStrength value ${options.limitStrength ? 'true' : 'false'}`
+    );
+    if (options.limitStrength && options.elo !== undefined) {
+      const clampedElo = Math.max(1320, Math.min(3190, Math.round(options.elo)));
+      this.send(`setoption name UCI_Elo value ${clampedElo}`);
+    }
+    if (options.skillLevel !== undefined) {
+      const clampedSkill = Math.max(0, Math.min(20, Math.round(options.skillLevel)));
+      this.send(`setoption name Skill Level value ${clampedSkill}`);
+    }
+    if (options.multipv !== undefined && options.multipv !== this.currentMultiPv) {
+      this.send(`setoption name MultiPV value ${options.multipv}`);
+      this.currentMultiPv = options.multipv;
+    }
+    await this.waitForToken('isready', 'readyok', 10_000, signal);
+  }
+
+  /**
+   * Motoru tam güce sıfırlar (`UCI_LimitStrength = false`, `Skill Level = 20`).
+   * Game Review başlamadan önce veya bot modundan çıkılırken çağrılır.
+   */
+  resetFullStrength(
+    multipv = DEFAULT_MULTIPV,
+    signal?: AbortSignal
+  ): Promise<void> {
+    return this.setStrength(
+      {
+        limitStrength: false,
+        skillLevel: 20,
+        multipv,
+      },
+      signal
+    );
   }
 
   private send(command: string): void {

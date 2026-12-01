@@ -97,6 +97,8 @@ export async function runGameReview({
 
   try {
     await client.init(DEFAULT_MULTIPV, signal);
+    // Game Review daima tam güçte (UCI_LimitStrength = false, Skill Level = 20) çalışır
+    await client.resetFullStrength(DEFAULT_MULTIPV, signal);
 
     const initialFen = moves.length > 0 ? moves[0].fenBefore : START_FEN;
     const fens: string[] = [initialFen, ...moves.map((m) => m.fenAfter)];

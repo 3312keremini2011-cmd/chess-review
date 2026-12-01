@@ -465,7 +465,7 @@ describe('2. Zorunlu mat, umutsuz konum ve uç değerlendirme (sigmoid düzleşm
       isInOpeningBook: false,
     });
     expect(rd8UnderM1Top.classification).toBe('good');
-    expect(rd8UnderM1Top.accuracy).toBeLessThanOrEqual(25);
+    expect(rd8UnderM1Top.accuracy).toBeLessThanOrEqual(42);
 
     // Senaryo B: Zaten kaçınılmaz -M1 altında non-top ...Rd8
     const rd8UnderM1Other = classifyMove({
@@ -475,7 +475,7 @@ describe('2. Zorunlu mat, umutsuz konum ve uç değerlendirme (sigmoid düzleşm
       isInOpeningBook: false,
     });
     expect(rd8UnderM1Other.classification).toBe('good');
-    expect(rd8UnderM1Other.accuracy).toBeLessThanOrEqual(25);
+    expect(rd8UnderM1Other.accuracy).toBeLessThanOrEqual(42);
 
     // Senaryo C: -M4 savunması varken ...Rd8 ile -M1'e hızlandırma -> Blunder
     const rd8Accelerate = classifyMove({
@@ -496,7 +496,8 @@ describe('2. Zorunlu mat, umutsuz konum ve uç değerlendirme (sigmoid düzleşm
       isInOpeningBook: false,
     });
     expect(re8Defense.classification).toBe('good');
-    expect(re8Defense.accuracy).toBeLessThanOrEqual(35);
+    expect(re8Defense.accuracy).toBeLessThanOrEqual(55);
+    expect(re8Defense.accuracy).toBeGreaterThanOrEqual(42);
   });
 
   it('M1 matı teslim etmek Best, M1 kaçırıp daha uzun mata gitmek Inaccuracy, pat yapmak Blunder olur', () => {
@@ -594,7 +595,7 @@ describe('3. Seçenek, zorunlu tek hamle, motorun #1 hamlesi ve açılış kitab
       isInOpeningBook: false,
     });
     expect(matedForced.classification).toBe('good');
-    expect(matedForced.accuracy).toBeLessThanOrEqual(25);
+    expect(matedForced.accuracy).toBeLessThanOrEqual(42);
   });
 
   it('motorun 1 numaralı hamlesi 1-ply ufuk kaymasında Mistake/Blunder almaz', () => {

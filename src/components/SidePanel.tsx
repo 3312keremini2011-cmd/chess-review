@@ -6,6 +6,11 @@ import type {
   ReviewProgress,
 } from '../types/review';
 import {
+  BOT_ELO_LEVELS,
+  type BotElo,
+  type BotSideChoice,
+} from '../engine/botPlayer';
+import {
   isValidRoomCode,
   normalizeRoomCode,
   type TransportConnectionStatus,
@@ -20,11 +25,19 @@ export interface OnlineRoomInfo {
   errorMessage?: string | null;
 }
 
+export interface BotPanelInfo {
+  elo: BotElo;
+  sideChoice: BotSideChoice;
+  playerColor: PieceColor;
+  thinking: boolean;
+}
+
 interface SidePanelProps {
-  gameMode: 'local' | 'online';
+  gameMode: 'local' | 'bot' | 'online';
   supabaseConfigured: boolean;
   envWarning: string | null;
   onlineRoom: OnlineRoomInfo | null;
+  botInfo: BotPanelInfo | null;
   soundEnabled: boolean;
   turn: PieceColor;
   resignSide: PieceColor;
@@ -38,6 +51,9 @@ interface SidePanelProps {
   coachComment?: string | null;
   onToggleSound: () => void;
   onSelectLocalMode: () => void;
+  onSelectBotMode: () => void;
+  onChangeBotElo: (elo: BotElo) => void;
+  onChangeBotSide: (side: BotSideChoice) => void;
   onCreateRoom: () => void;
   onJoinRoom: (roomCode: string) => void;
   onRetryConnection: () => void;
@@ -76,11 +92,18 @@ const CONNECTION_LABELS: Record<TransportConnectionStatus, string> = {
   disconnected: 'Bağlantı kesildi',
 };
 
+const BOT_SIDE_OPTIONS: ReadonlyArray<{ id: BotSideChoice; label: string }> = [
+  { id: 'w', label: 'Beyaz' },
+  { id: 'b', label: 'Siyah' },
+  { id: 'random', label: 'Rastgele' },
+];
+
 export function SidePanel({
   gameMode,
   supabaseConfigured,
   envWarning,
   onlineRoom,
+  botInfo,
   soundEnabled,
   turn,
   resignSide,
@@ -94,6 +117,9 @@ export function SidePanel({
   coachComment,
   onToggleSound,
   onSelectLocalMode,
+  onSelectBotMode,
+  onChangeBotElo,
+  onChangeBotSide,
   onCreateRoom,
   onJoinRoom,
   onRetryConnection,
@@ -120,7 +146,7 @@ export function SidePanel({
   const lastCopyAnnouncementRef = useRef('');
 
   useEffect(() => {
-    if (gameMode === 'online') {
+    if (gameMode === 'online' || gameMode === 'bot') {
       setJoinFormOpen(false);
       setRoomInput('');
       setRoomInputTouched(false);
@@ -143,6 +169,13 @@ export function SidePanel({
 
   const statusText = (() => {
     if (isFinished) return gameResult.message;
+    if (gameMode === 'bot' && botInfo) {
+      if (botInfo.thinking || turn !== botInfo.playerColor) {
+        return `Bot düşünüyor (${botInfo.elo} ELO)...`;
+      }
+      const colorLabel = botInfo.playerColor === 'w' ? 'Beyaz' : 'Siyah';
+      return `Sıra sende (${colorLabel})`;
+    }
     if (gameMode === 'online' && onlineRoom) {
       const myTurn = turn === onlineRoom.playerColor;
       const colorLabel = turn === 'w' ? 'Beyaz' : 'Siyah';
@@ -229,7 +262,9 @@ export function SidePanel({
     ? 'Game Review'
     : gameMode === 'online'
       ? 'Online'
-      : 'Yerel Oyun';
+      : gameMode === 'bot' && botInfo
+        ? `Bot · ${botInfo.elo}`
+        : 'Yerel Oyun';
 
   return (
     <aside className="side-panel" aria-label="Oyun ve analiz paneli">
@@ -239,7 +274,13 @@ export function SidePanel({
           <div className="panel-header-actions">
             <span
               className={`mode-pill${
-                isReviewMode ? ' review' : gameMode === 'online' ? ' online' : ''
+                isReviewMode
+                  ? ' review'
+                  : gameMode === 'online'
+                    ? ' online'
+                    : gameMode === 'bot'
+                      ? ' bot'
+                      : ''
               }`}
             >
               {modePillLabel}
@@ -311,6 +352,19 @@ export function SidePanel({
           <button
             type="button"
             className={`mode-btn${
+              gameMode === 'bot' && !joinFormOpen ? ' active' : ''
+            }`}
+            aria-pressed={gameMode === 'bot' && !joinFormOpen}
+            onClick={() => {
+              setJoinFormOpen(false);
+              onSelectBotMode();
+            }}
+          >
+            Bot
+          </button>
+          <button
+            type="button"
+            className={`mode-btn${
               gameMode === 'online' && onlineRoom?.playerColor === 'w'
                 ? ' active'
                 : ''
@@ -340,9 +394,48 @@ export function SidePanel({
           </button>
         </div>
 
-        {envWarning && (
+        {envWarning && gameMode !== 'bot' && (
           <div className="env-warning" role="status" aria-live="polite">
             {envWarning}
+          </div>
+        )}
+
+        {gameMode === 'bot' && botInfo && !joinFormOpen && (
+          <div className="bot-strip" aria-label="Bot ayarları">
+            <div className="bot-row">
+              <span className="bot-label">ELO</span>
+              <div className="bot-elo-grid" role="group" aria-label="Bot ELO seviyesi">
+                {BOT_ELO_LEVELS.map((elo) => (
+                  <button
+                    key={elo}
+                    type="button"
+                    className={`bot-chip${botInfo.elo === elo ? ' active' : ''}`}
+                    aria-pressed={botInfo.elo === elo}
+                    onClick={() => onChangeBotElo(elo)}
+                  >
+                    {elo}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="bot-row">
+              <span className="bot-label">Taraf</span>
+              <div className="bot-side-grid" role="group" aria-label="Oyuncu tarafı">
+                {BOT_SIDE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`bot-chip${
+                      botInfo.sideChoice === opt.id ? ' active' : ''
+                    }`}
+                    aria-pressed={botInfo.sideChoice === opt.id}
+                    onClick={() => onChangeBotSide(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -600,7 +693,7 @@ export function SidePanel({
             onClick={onResign}
             disabled={isFinished}
           >
-            {gameMode === 'online'
+            {gameMode === 'online' || gameMode === 'bot'
               ? 'Pes Et'
               : `Pes Et (${resignSide === 'w' ? 'Beyaz' : 'Siyah'})`}
           </button>

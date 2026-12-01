@@ -4,9 +4,18 @@ import { CapturedBar } from './components/CapturedBar';
 import { ChessBoard } from './components/ChessBoard';
 import { EvalBar } from './components/EvalBar';
 import { PromotionDialog } from './components/PromotionDialog';
-import { SidePanel, type OnlineRoomInfo } from './components/SidePanel';
+import {
+  SidePanel,
+  type BotPanelInfo,
+  type OnlineRoomInfo,
+} from './components/SidePanel';
 import { movesToPgn, pgnToRecordedMoves } from './core/chessRules';
-import { useChessGame } from './core/useChessGame';
+import { useChessGame, type BotGameConfig } from './core/useChessGame';
+import {
+  resolveBotPlayerColor,
+  type BotElo,
+  type BotSideChoice,
+} from './engine/botPlayer';
 import {
   clearOnlineSession,
   loadOnlineSession,
@@ -30,6 +39,12 @@ interface OnlineMeta {
   roomCode: string;
   playerColor: PieceColor;
   nonce: number;
+}
+
+interface BotMeta {
+  elo: BotElo;
+  sideChoice: BotSideChoice;
+  playerColor: PieceColor;
 }
 
 interface InitialBootstrap {
@@ -99,6 +114,10 @@ export function App() {
   const [onlineMeta, setOnlineMeta] = useState<OnlineMeta | null>(
     () => initial.onlineMeta
   );
+  const [botMeta, setBotMeta] = useState<BotMeta | null>(null);
+  const [preferredBotElo, setPreferredBotElo] = useState<BotElo>(1200);
+  const [preferredBotSide, setPreferredBotSide] = useState<BotSideChoice>('w');
+
   const [transport, setTransport] = useState<GameTransport>(() =>
     initial.onlineMeta
       ? createPendingOnlineTransport(initial.onlineMeta.playerColor)
@@ -181,9 +200,18 @@ export function App() {
     [onlineMeta]
   );
 
+  const activeBotConfig: BotGameConfig | null = useMemo(
+    () =>
+      !onlineMeta && botMeta
+        ? { elo: botMeta.elo, playerColor: botMeta.playerColor }
+        : null,
+    [onlineMeta, botMeta]
+  );
+
   const game = useChessGame(transport, undefined, {
     initialMoves: initial.initialMoves,
     initialResignedBy: initial.initialResignedBy,
+    botConfig: activeBotConfig,
     onStateChange: handleStateChange,
   });
 
@@ -196,17 +224,79 @@ export function App() {
   }, []);
 
   const switchToLocalMode = useCallback(() => {
-    if (!onlineMeta) return;
-    clearOnlineSession();
-    setOnlineMeta(null);
-    setConnectionError(null);
+    if (!onlineMeta && !botMeta) return;
+    if (onlineMeta) {
+      clearOnlineSession();
+      setOnlineMeta(null);
+      setConnectionError(null);
+    }
+    setBotMeta(null);
     setEnvWarning(
       supabaseConfigured
         ? null
         : (supabaseConfigError ?? MISSING_SUPABASE_ENV_MESSAGE)
     );
     game.hydrateGame([], null);
-  }, [game, onlineMeta, supabaseConfigured, supabaseConfigError]);
+  }, [botMeta, game, onlineMeta, supabaseConfigured, supabaseConfigError]);
+
+  const switchToBotMode = useCallback(() => {
+    if (onlineMeta) {
+      clearOnlineSession();
+      setOnlineMeta(null);
+      setConnectionError(null);
+    }
+    if (botMeta) return;
+    const playerColor = resolveBotPlayerColor(preferredBotSide);
+    setBotMeta({
+      elo: preferredBotElo,
+      sideChoice: preferredBotSide,
+      playerColor,
+    });
+    game.hydrateGame([], null);
+  }, [botMeta, game, onlineMeta, preferredBotElo, preferredBotSide]);
+
+  const handleChangeBotElo = useCallback(
+    (elo: BotElo) => {
+      setPreferredBotElo(elo);
+      setBotMeta((prev) => {
+        const sideChoice = prev?.sideChoice ?? preferredBotSide;
+        return {
+          elo,
+          sideChoice,
+          playerColor: resolveBotPlayerColor(sideChoice),
+        };
+      });
+      game.hydrateGame([], null);
+    },
+    [game, preferredBotSide]
+  );
+
+  const handleChangeBotSide = useCallback(
+    (sideChoice: BotSideChoice) => {
+      setPreferredBotSide(sideChoice);
+      setBotMeta((prev) => ({
+        elo: prev?.elo ?? preferredBotElo,
+        sideChoice,
+        playerColor: resolveBotPlayerColor(sideChoice),
+      }));
+      game.hydrateGame([], null);
+    },
+    [game, preferredBotElo]
+  );
+
+  const handleNewGame = useCallback(() => {
+    if (botMeta) {
+      setBotMeta((prev) =>
+        prev
+          ? {
+              ...prev,
+              playerColor: resolveBotPlayerColor(prev.sideChoice),
+            }
+          : null
+      );
+    }
+    game.handleNewGame();
+  }, [botMeta, game]);
 
   const handleCreateRoom = useCallback(() => {
     if (!supabaseConfigured) {
@@ -215,6 +305,7 @@ export function App() {
     }
 
     const roomCode = generateRoomCode(5);
+    setBotMeta(null);
     setEnvWarning(null);
     setConnectionError(null);
     setConnectionStatus('connecting');
@@ -244,6 +335,7 @@ export function App() {
       const roomCode = normalizeRoomCode(rawCode);
       if (!isValidRoomCode(roomCode)) return;
 
+      setBotMeta(null);
       setEnvWarning(null);
       setConnectionError(null);
       setConnectionStatus('connecting');
@@ -278,16 +370,29 @@ export function App() {
   }, []);
 
   const showEvalBar = game.isReviewMode;
-  const boardOrientation: PieceColor = onlineMeta?.playerColor ?? 'w';
+  const gameMode: 'local' | 'bot' | 'online' = onlineMeta
+    ? 'online'
+    : botMeta
+      ? 'bot'
+      : 'local';
+  const boardOrientation: PieceColor =
+    onlineMeta?.playerColor ?? botMeta?.playerColor ?? 'w';
   const topColor: PieceColor = boardOrientation === 'w' ? 'b' : 'w';
   const bottomColor: PieceColor = boardOrientation === 'w' ? 'w' : 'b';
 
   const getPlayerLabel = (color: PieceColor): string => {
     const base = color === 'w' ? 'Beyaz' : 'Siyah';
-    if (!onlineMeta) return base;
-    return onlineMeta.playerColor === color
-      ? `${base} (Sen)`
-      : `${base} (Rakip)`;
+    if (onlineMeta) {
+      return onlineMeta.playerColor === color
+        ? `${base} (Sen)`
+        : `${base} (Rakip)`;
+    }
+    if (botMeta) {
+      return botMeta.playerColor === color
+        ? `${base} (Sen)`
+        : `${base} (Bot · ${botMeta.elo})`;
+    }
+    return base;
   };
 
   const onlineRoomInfo: OnlineRoomInfo | null = onlineMeta
@@ -298,6 +403,16 @@ export function App() {
         errorMessage: connectionError,
       }
     : null;
+
+  const botPanelInfo: BotPanelInfo | null =
+    !onlineMeta && botMeta
+      ? {
+          elo: botMeta.elo,
+          sideChoice: botMeta.sideChoice,
+          playerColor: botMeta.playerColor,
+          thinking: game.botThinking,
+        }
+      : null;
 
   return (
     <main className="app-shell">
@@ -361,10 +476,11 @@ export function App() {
         </section>
 
         <SidePanel
-          gameMode={onlineMeta ? 'online' : 'local'}
+          gameMode={gameMode}
           supabaseConfigured={supabaseConfigured}
           envWarning={envWarning}
           onlineRoom={onlineRoomInfo}
+          botInfo={botPanelInfo}
           soundEnabled={soundEnabled}
           turn={game.liveTurn}
           resignSide={game.resignSide}
@@ -378,6 +494,9 @@ export function App() {
           coachComment={game.coachComment}
           onToggleSound={handleToggleSound}
           onSelectLocalMode={switchToLocalMode}
+          onSelectBotMode={switchToBotMode}
+          onChangeBotElo={handleChangeBotElo}
+          onChangeBotSide={handleChangeBotSide}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
           onRetryConnection={handleRetryConnection}
@@ -386,7 +505,7 @@ export function App() {
           onStartReview={game.startReview}
           onCancelReview={game.cancelReview}
           onResign={game.handleResign}
-          onNewGame={game.handleNewGame}
+          onNewGame={handleNewGame}
         />
       </div>
 

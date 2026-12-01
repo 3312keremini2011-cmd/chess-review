@@ -201,7 +201,7 @@ describe('classification & Win% math', () => {
   it('zaten kayıp (Win% < 10) veya zorunlu mat altındaki hamlelere otomatik %100 doğruluk vermez', () => {
     const m = applyMove(START_FEN, { from: 'e2', to: 'e4' }, 1)!;
 
-    // Win% < 10 iken en iyi hamle bile %100 almamalı
+    // Win% < 10 iken en iyi hamle bile %100 almamalı, ancak 50 + 5*winBefore tavanıyla aşırı ezilmemeli
     const lostMove = classifyMove({
       move: m,
       evalBefore: makeEval(m.fenBefore, { type: 'cp', value: -900 }, 'e2e4'),
@@ -209,16 +209,18 @@ describe('classification & Win% math', () => {
       isInOpeningBook: false,
     });
     expect(lostMove.winBeforeMover).toBeLessThan(10);
-    expect(lostMove.accuracy).toBeLessThan(60);
+    expect(lostMove.accuracy).toBeGreaterThan(50);
+    expect(lostMove.accuracy).toBeLessThan(75);
 
-    // Zorunlu mat altında (Beyaz -M4 altında) en iyi savunma hamlesi bile %100 almamalı
+    // Zorunlu mat altında (Beyaz -M4 altında) en iyi savunma hamlesi 42-55 bandında tavan almalı
     const mateDef = classifyMove({
       move: m,
       evalBefore: makeEval(m.fenBefore, { type: 'mate', value: -4 }, 'e2e4'),
       evalAfter: makeEval(m.fenAfter, { type: 'mate', value: -4 }, 'e7e5'),
       isInOpeningBook: false,
     });
-    expect(mateDef.accuracy).toBeLessThanOrEqual(35);
+    expect(mateDef.accuracy).toBeLessThanOrEqual(55);
+    expect(mateDef.accuracy).toBeGreaterThanOrEqual(42);
 
     // Matı hızlandıran hamle blunder ve çok düşük doğruluk almalı
     const fasterMate = classifyMove({
