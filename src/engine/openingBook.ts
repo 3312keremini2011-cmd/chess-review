@@ -40,6 +40,7 @@ const OPENING_LINES: string[] = [
 
   // Vezir Piyonu Oyunları (1. d4)
   'd4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O', // Kabul Edilmeyen Vezir Gambiti
+  'd4 d5 c4 e6 Nf3 Nf6 Nc3 Be7', // Kabul Edilmeyen Vezir Gambiti (Nf3 transpozisyonu)
   'd4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4', // Kabul Edilen Vezir Gambiti
   'd4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4', // Slav Savunması
   'd4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2', // Londra Sistemi
@@ -62,8 +63,8 @@ const OPENING_LINES: string[] = [
 
 let cachedBookPositions: Set<string> | null = null;
 
-function normalizeFenPosition(fen: string): string {
-  return fen.split(' ').slice(0, 4).join(' ');
+export function normalizeFenPosition(fen: string): string {
+  return fen.trim().split(/\s+/).slice(0, 4).join(' ');
 }
 
 function buildBookSet(): Set<string> {

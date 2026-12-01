@@ -13,16 +13,39 @@ import {
   computeSideStats,
   scoreToWinPercentWhite,
 } from './classification';
-import { isBookPosition } from './openingBook';
+import { isBookPosition, normalizeFenPosition } from './openingBook';
 import {
   DEFAULT_ANALYSIS_DEPTH,
   DEFAULT_MULTIPV,
   StockfishClient,
 } from './stockfishClient';
 
-function evaluateTerminalPosition(fen: string): PositionEval | null {
+/**
+ * Önbellek anahtarı:
+ * - Tahta, hamle sırası, rok hakları ve en-passant karesini (ilk 4 FEN alanı) korur.
+ * - 50 hamle kuralına yaklaşıldığında (halfmove clock >= 80) 5. alanı da dahil eder.
+ */
+export function normalizeFenCacheKey(fen: string): string {
+  const parts = fen.trim().split(/\s+/);
+  const halfMoveClock = Number(parts[4] ?? 0);
+  if (Number.isFinite(halfMoveClock) && halfMoveClock >= 80) {
+    return parts.slice(0, 5).join(' ');
+  }
+  return parts.slice(0, 4).join(' ');
+}
+
+export function evaluateTerminalPosition(
+  fen: string,
+  repetitionCount = 1
+): PositionEval | null {
   const chess = new Chess(fen);
-  if (!chess.isGameOver()) return null;
+  const halfMoveClock = Number(fen.trim().split(/\s+/)[4] ?? 0);
+  const isFiftyMoveDraw = Number.isFinite(halfMoveClock) && halfMoveClock >= 100;
+  const isThreefoldDraw = repetitionCount >= 3;
+
+  if (!chess.isGameOver() && !isThreefoldDraw && !isFiftyMoveDraw) {
+    return null;
+  }
 
   let score: EvalScore;
   if (chess.isCheckmate()) {
@@ -52,7 +75,8 @@ export interface RunGameReviewOptions {
 
 /**
  * Oyun sonu analiz orkestratörü:
- * - Başlangıç + her hamle sonrası benzersiz FEN'i sırayla tek kez değerlendirir.
+ * - Başlangıç + her hamle sonrası benzersiz konumu sırayla değerlendirir ve normalize edilmiş FEN anahtarıyla önbellekler.
+ * - Mat, pat, yetersiz materyal, 3 kez konum tekrarı ve 50 hamle kuralı terminal durumlarını motora sormadan kesin skorlar.
  * - Açılış kitabı sürekliliğini izler (kitaptan çıkıldıktan sonra tekrar Book atanmaz).
  * - Tüm hamleleri 8 rozetten biriyle sınıflandırır ve Beyaz/Siyah doğruluk yüzdesini üretir.
  */
@@ -72,11 +96,12 @@ export async function runGameReview({
   const client = new StockfishClient();
 
   try {
-    await client.init(DEFAULT_MULTIPV);
+    await client.init(DEFAULT_MULTIPV, signal);
 
     const initialFen = moves.length > 0 ? moves[0].fenBefore : START_FEN;
     const fens: string[] = [initialFen, ...moves.map((m) => m.fenAfter)];
     const evalCache = new Map<string, PositionEval>();
+    const positionCounts = new Map<string, number>();
     const evals: PositionEval[] = [];
 
     for (let i = 0; i < fens.length; i++) {
@@ -91,24 +116,31 @@ export async function runGameReview({
       });
 
       const fen = fens[i];
-      const cached = evalCache.get(fen);
-      if (cached) {
-        evals.push(cached);
+      const posKey = normalizeFenPosition(fen);
+      const seenCount = (positionCounts.get(posKey) ?? 0) + 1;
+      positionCounts.set(posKey, seenCount);
+
+      // Terminal konum (3 kez konum tekrarı dahil) önbellekten önce kontrol edilir
+      const terminal = evaluateTerminalPosition(fen, seenCount);
+      if (terminal) {
+        evals.push(terminal);
         continue;
       }
 
-      const terminal = evaluateTerminalPosition(fen);
-      if (terminal) {
-        evalCache.set(fen, terminal);
-        evals.push(terminal);
-      } else {
-        const evaluated = await client.evaluatePosition(fen, depth, signal);
-        evalCache.set(fen, evaluated);
-        evals.push(evaluated);
+      const cacheKey = normalizeFenCacheKey(fen);
+      const cached = evalCache.get(cacheKey);
+      if (cached) {
+        evals.push({ ...cached, fen });
+        continue;
       }
+
+      const evaluated = await client.evaluatePosition(fen, depth, signal);
+      evalCache.set(cacheKey, evaluated);
+      evals.push(evaluated);
     }
 
-    let stillInBook = true;
+    let stillInBook =
+      normalizeFenPosition(initialFen) === normalizeFenPosition(START_FEN);
     const reviewedMoves: ReviewedMove[] = moves.map((move, idx) => {
       const evalBefore = evals[idx];
       const evalAfter = evals[idx + 1];

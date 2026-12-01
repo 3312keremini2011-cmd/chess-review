@@ -26,7 +26,7 @@ export function parseInfoLine(
   if (!line.startsWith('info ') || !line.includes(' score ')) {
     return null;
   }
-  if (line.includes('upperbound') || line.includes('lowerbound')) {
+  if (/\b(?:upperbound|lowerbound)\b/.test(line)) {
     return null;
   }
 
@@ -42,16 +42,28 @@ export function parseInfoLine(
   const rawType = scoreMatch[1] as 'cp' | 'mate';
   const rawValue = Number(scoreMatch[2]);
 
+  if (!Number.isFinite(depth) || !Number.isFinite(multipv) || !Number.isFinite(rawValue)) {
+    return null;
+  }
+
   // Stockfish skoru hamle sırasındaki tarafın bakış açısından verir -> Beyaz perspektifine çevir
   const sign: 1 | -1 = turn === 'w' ? 1 : -1;
 
-  // Terminal mat konumu (info depth 0 score mate 0, pv yok): hamle sırasındaki taraf mat olmuştur
+  // Terminal konum (pv yok): mat (score mate 0) veya pat/berabere (depth 0 score cp 0)
   if (!pvMatch) {
     if (rawType === 'mate' && rawValue === 0) {
       return {
         depth,
         multipv,
         score: { type: 'mate', value: turn === 'w' ? -1 : 1 },
+        pv: [],
+      };
+    }
+    if (rawType === 'cp' && rawValue === 0 && depth === 0) {
+      return {
+        depth: 0,
+        multipv,
+        score: { type: 'cp', value: 0 },
         pv: [],
       };
     }
@@ -73,45 +85,124 @@ export function parseInfoLine(
 }
 
 /**
+ * Aynı derinlikteki tutarlı MultiPV satırlarını seçer, yinelenen hamleleri eler ve
+ * Stockfish'in bildirdiği `bestmove` ile birincil skorun eşleşmesini sağlar.
+ */
+export function selectConsistentPvLines(
+  linesByDepth: Map<number, Map<number, PvLine>>,
+  bestMoveUci: string
+): { lines: PvLine[]; primaryLine?: PvLine } {
+  let targetDepth = -1;
+  let fallbackDepth = -1;
+
+  for (const [d, byMultiPv] of linesByDepth.entries()) {
+    if (byMultiPv.size === 0) continue;
+    if (d > fallbackDepth) fallbackDepth = d;
+    if (byMultiPv.has(1) && d > targetDepth) {
+      targetDepth = d;
+    }
+  }
+
+  const chosenDepth = targetDepth >= 0 ? targetDepth : fallbackDepth;
+  if (chosenDepth < 0) {
+    return { lines: [], primaryLine: undefined };
+  }
+
+  const rawLines = Array.from(linesByDepth.get(chosenDepth)?.values() ?? []).sort(
+    (a, b) => a.multipv - b.multipv
+  );
+
+  // Aynı başlangıç hamlesine sahip yinelenen MultiPV girdilerini ele
+  const seenMoves = new Set<string>();
+  const deduped: PvLine[] = [];
+  for (const line of rawLines) {
+    if (!line.bestMoveUci || seenMoves.has(line.bestMoveUci)) continue;
+    seenMoves.add(line.bestMoveUci);
+    deduped.push(line);
+  }
+
+  if (deduped.length === 0) {
+    return { lines: [], primaryLine: undefined };
+  }
+
+  // bestmove aynı derinlikteki başka bir MultiPV satırıyla eşleşiyorsa onu 1. sıraya taşı
+  let ordered = deduped;
+  if (bestMoveUci) {
+    const matchIdx = deduped.findIndex((l) => l.bestMoveUci === bestMoveUci);
+    if (matchIdx > 0) {
+      const matched = deduped[matchIdx];
+      ordered = [
+        matched,
+        ...deduped.slice(0, matchIdx),
+        ...deduped.slice(matchIdx + 1),
+      ].map((l, idx) => ({ ...l, multipv: idx + 1 }));
+    }
+  }
+
+  return { lines: ordered, primaryLine: ordered[0] };
+}
+
+/**
  * Single-threaded Stockfish 19 Lite WASM Web Worker istemcisi.
  * SharedArrayBuffer veya COOP/COEP başlığı gerektirmez.
  */
 export class StockfishClient {
   private worker: Worker | null = null;
   private isReady = false;
+  private currentMultiPv = DEFAULT_MULTIPV;
+  private needsSync = false;
+  private pendingOp: Promise<void> = Promise.resolve();
   private listeners = new Set<(line: string) => void>();
   private errorListeners = new Set<(err: Error) => void>();
 
-  async init(multipv = DEFAULT_MULTIPV): Promise<void> {
-    if (this.worker && this.isReady) return;
+  async init(multipv = DEFAULT_MULTIPV, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      throw new DOMException('Analiz iptal edildi', 'AbortError');
+    }
 
-    this.worker = new Worker(ENGINE_WORKER_URL);
-    this.worker.onmessage = (event: MessageEvent<unknown>) => {
-      const text = typeof event.data === 'string' ? event.data : String(event.data ?? '');
-      for (const line of text.split(/\r?\n/)) {
-        if (!line) continue;
-        for (const fn of this.listeners) {
-          fn(line);
+    if (this.worker && this.isReady) {
+      if (this.currentMultiPv !== multipv) {
+        this.send(`setoption name MultiPV value ${multipv}`);
+        await this.waitForToken('isready', 'readyok', 10_000, signal);
+        this.currentMultiPv = multipv;
+      }
+      return;
+    }
+
+    try {
+      this.worker = new Worker(ENGINE_WORKER_URL);
+      this.worker.onmessage = (event: MessageEvent<unknown>) => {
+        const text = typeof event.data === 'string' ? event.data : String(event.data ?? '');
+        for (const line of text.split(/\r?\n/)) {
+          if (!line) continue;
+          for (const fn of this.listeners) {
+            fn(line);
+          }
         }
-      }
-    };
-    this.worker.onerror = (event: ErrorEvent) => {
-      const err = new Error(
-        event.message
-          ? `Stockfish Worker hatası: ${event.message}`
-          : 'Stockfish Worker başlatılamadı.'
-      );
-      this.isReady = false;
-      for (const fn of this.errorListeners) {
-        fn(err);
-      }
-    };
+      };
+      this.worker.onerror = (event: ErrorEvent) => {
+        const err = new Error(
+          event.message
+            ? `Stockfish Worker hatası: ${event.message}`
+            : 'Stockfish Worker başlatılamadı.'
+        );
+        this.isReady = false;
+        for (const fn of this.errorListeners) {
+          fn(err);
+        }
+      };
 
-    await this.waitForToken('uci', 'uciok', 15_000);
-    this.send(`setoption name MultiPV value ${multipv}`);
-    this.send('ucinewgame');
-    await this.waitForToken('isready', 'readyok', 10_000);
-    this.isReady = true;
+      await this.waitForToken('uci', 'uciok', 15_000, signal);
+      this.send(`setoption name MultiPV value ${multipv}`);
+      this.send('ucinewgame');
+      await this.waitForToken('isready', 'readyok', 10_000, signal);
+      this.currentMultiPv = multipv;
+      this.needsSync = false;
+      this.isReady = true;
+    } catch (err) {
+      this.terminate();
+      throw err;
+    }
   }
 
   private send(command: string): void {
@@ -124,54 +215,98 @@ export class StockfishClient {
   private waitForToken(
     command: string,
     expectedToken: string,
-    timeoutMs: number
+    timeoutMs: number,
+    signal?: AbortSignal
   ): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException('Analiz iptal edildi', 'AbortError'));
+    }
+
     return new Promise((resolve, reject) => {
+      let settled = false;
+
       const cleanup = () => {
         clearTimeout(timer);
         this.listeners.delete(onLine);
         this.errorListeners.delete(onError);
+        signal?.removeEventListener('abort', onAbort);
       };
 
       const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         cleanup();
         reject(new Error(`Stockfish yanıt zaman aşımı (${expectedToken})`));
       }, timeoutMs);
 
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new DOMException('Analiz iptal edildi', 'AbortError'));
+      };
+
       const onError = (err: Error) => {
+        if (settled) return;
+        settled = true;
         cleanup();
         reject(err);
       };
 
       const onLine = (line: string) => {
+        if (settled) return;
         if (line.trim() === expectedToken || line.startsWith(`${expectedToken} `)) {
+          settled = true;
           cleanup();
           resolve();
         }
       };
 
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.listeners.add(onLine);
       this.errorListeners.add(onError);
       this.send(command);
     });
   }
 
-  async evaluatePosition(
+  evaluatePosition(
     fen: string,
     depth = DEFAULT_ANALYSIS_DEPTH,
     signal?: AbortSignal
   ): Promise<PositionEval> {
+    // Eşzamanlı çağrıların dinleyici çakışmasını önlemek için istekleri sıraya al
+    const run = this.pendingOp.then(() =>
+      this.evaluatePositionSerial(fen, depth, signal)
+    );
+    this.pendingOp = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async evaluatePositionSerial(
+    fen: string,
+    depth: number,
+    signal?: AbortSignal
+  ): Promise<PositionEval> {
     if (!this.worker || !this.isReady) {
-      await this.init();
+      await this.init(this.currentMultiPv, signal);
     }
     if (signal?.aborted) {
       throw new DOMException('Analiz iptal edildi', 'AbortError');
     }
 
+    // Önceki iptal edilen aramadan kalan gecikmiş info/bestmove satırlarını temizle
+    if (this.needsSync) {
+      await this.waitForToken('isready', 'readyok', 10_000, signal);
+      this.needsSync = false;
+    }
+
     const turn = getTurn(fen);
 
     return new Promise<PositionEval>((resolve, reject) => {
-      const linesByMultiPv = new Map<number, PvLine>();
+      const linesByDepth = new Map<number, Map<number, PvLine>>();
       let terminalScore: EvalScore | null = null;
       let settled = false;
 
@@ -192,6 +327,7 @@ export class StockfishClient {
         if (settled) return;
         settled = true;
         cleanup();
+        this.needsSync = true;
         try {
           this.send('stop');
         } catch {
@@ -209,16 +345,18 @@ export class StockfishClient {
             terminalScore = info.score;
             return;
           }
-          const prev = linesByMultiPv.get(info.multipv);
-          if (!prev || info.depth >= prev.depth) {
-            linesByMultiPv.set(info.multipv, {
-              multipv: info.multipv,
-              depth: info.depth,
-              score: info.score,
-              bestMoveUci: info.pv[0],
-              pv: info.pv,
-            });
+          let byMultiPv = linesByDepth.get(info.depth);
+          if (!byMultiPv) {
+            byMultiPv = new Map<number, PvLine>();
+            linesByDepth.set(info.depth, byMultiPv);
           }
+          byMultiPv.set(info.multipv, {
+            multipv: info.multipv,
+            depth: info.depth,
+            score: info.score,
+            bestMoveUci: info.pv[0],
+            pv: info.pv,
+          });
           return;
         }
 
@@ -228,32 +366,19 @@ export class StockfishClient {
           const bestToken = line.split(/\s+/)[1] ?? '';
           const bestMoveUci = bestToken === '(none)' ? '' : bestToken;
 
-          const allLines = Array.from(linesByMultiPv.values()).sort(
-            (a, b) => a.multipv - b.multipv
+          const { lines: consistentLines, primaryLine } = selectConsistentPvLines(
+            linesByDepth,
+            bestMoveUci
           );
-          const primary = allLines[0];
-          const primaryDepth = primary?.depth ?? depth;
-
-          // Eski derinlikte kalmış ikincil MultiPV satırlarını filtrele
-          const consistentLines = primary
-            ? allLines.filter(
-                (l) => l.multipv === 1 || Math.abs(l.depth - primaryDepth) <= 1
-              )
-            : allLines;
-
-          // bestmove ile eşleşen satır varsa onu önceliklendir, yoksa multipv 1 kullan
-          const matchedLine = bestMoveUci
-            ? consistentLines.find((l) => l.bestMoveUci === bestMoveUci)
-            : undefined;
-          const primaryLine =
-            matchedLine && matchedLine.multipv === 1 ? matchedLine : primary;
 
           const score: EvalScore =
             primaryLine?.score ?? terminalScore ?? { type: 'cp', value: 0 };
+          const resolvedDepth =
+            primaryLine?.depth ?? (terminalScore || !bestMoveUci ? 0 : depth);
 
           resolve({
             fen,
-            depth: primaryLine?.depth ?? (terminalScore ? 0 : depth),
+            depth: resolvedDepth,
             lines: consistentLines,
             bestMoveUci: bestMoveUci || primaryLine?.bestMoveUci || '',
             score,
@@ -273,6 +398,7 @@ export class StockfishClient {
   terminate(): void {
     this.listeners.clear();
     this.errorListeners.clear();
+    this.needsSync = false;
     if (this.worker) {
       try {
         this.worker.postMessage('quit');
