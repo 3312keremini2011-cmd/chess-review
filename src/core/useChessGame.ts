@@ -23,17 +23,20 @@ import {
   parseUci,
   pgnToRecordedMoves,
   START_FEN,
+  type GameEndOverride,
 } from './chessRules';
 import { runGameReview } from '../engine/gameReview';
 import { BADGE_META } from '../engine/badges';
 import { BotEngineController, type BotElo } from '../engine/botPlayer';
+import { detectOpening, type OpeningInfo } from '../engine/openingBook';
+import { StockfishClient } from '../engine/stockfishClient';
 import {
   defaultTransport,
   SupabaseGameTransport,
   type GameTransport,
 } from '../extensions/transport';
 import {
-  nullCoachProvider,
+  turkishCoachProvider,
   type CoachCommentaryProvider,
 } from '../extensions/coach';
 import { playGameEndSound, playMoveFeedback } from '../audio/chessSounds';
@@ -53,7 +56,9 @@ export interface BotGameConfig {
 export interface UseChessGameOptions {
   initialMoves?: RecordedMove[];
   initialResignedBy?: PieceColor | null;
+  initialStartFen?: string;
   botConfig?: BotGameConfig | null;
+  onMoveCommitted?: (moverColor: PieceColor) => void;
   onStateChange?: (state: {
     moves: RecordedMove[];
     resignedBy: PieceColor | null;
@@ -62,23 +67,29 @@ export interface UseChessGameOptions {
 
 export function useChessGame(
   transport: GameTransport = defaultTransport,
-  coachProvider: CoachCommentaryProvider = nullCoachProvider,
+  coachProvider: CoachCommentaryProvider = turkishCoachProvider,
   options?: UseChessGameOptions
 ) {
   const botConfig = options?.botConfig ?? null;
 
+  const [startFen, setStartFen] = useState<string>(
+    () => options?.initialStartFen ?? START_FEN
+  );
   const [moves, setMoves] = useState<RecordedMove[]>(
     () => options?.initialMoves ?? []
   );
   const [resignedBy, setResignedBy] = useState<PieceColor | null>(
     () => options?.initialResignedBy ?? null
   );
+  const [overrideEnd, setOverrideEnd] = useState<GameEndOverride | null>(null);
   const [viewPly, setViewPly] = useState<number>(
     () => options?.initialMoves?.length ?? 0
   );
   const [pendingPromotion, setPendingPromotion] =
     useState<PendingPromotion | null>(null);
   const [botThinking, setBotThinking] = useState(false);
+  const [hintArrow, setHintArrow] = useState<BoardArrow | null>(null);
+  const [hintLoading, setHintLoading] = useState(false);
 
   const [reviewProgress, setReviewProgress] = useState<ReviewProgress>({
     status: 'idle',
@@ -92,9 +103,12 @@ export function useChessGame(
 
   const reviewAbortRef = useRef<AbortController | null>(null);
   const botAbortRef = useRef<AbortController | null>(null);
+  const hintAbortRef = useRef<AbortController | null>(null);
   const botControllerRef = useRef<BotEngineController | null>(null);
   const onStateChangeRef = useRef(options?.onStateChange);
   onStateChangeRef.current = options?.onStateChange;
+  const onMoveCommittedRef = useRef(options?.onMoveCommitted);
+  onMoveCommittedRef.current = options?.onMoveCommitted;
 
   const controllableSides = useMemo<PieceColor[]>(() => {
     if (botConfig && transport.mode === 'local') {
@@ -104,13 +118,18 @@ export function useChessGame(
   }, [botConfig, transport]);
 
   const currentFen = useMemo(
-    () => (moves.length === 0 ? START_FEN : moves[moves.length - 1].fenAfter),
-    [moves]
+    () => (moves.length === 0 ? startFen : moves[moves.length - 1].fenAfter),
+    [moves, startFen]
   );
 
   const historyFens = useMemo(
-    () => [START_FEN, ...moves.map((m) => m.fenAfter)],
-    [moves]
+    () => [startFen, ...moves.map((m) => m.fenAfter)],
+    [moves, startFen]
+  );
+
+  const detectedOpening: OpeningInfo | null = useMemo(
+    () => (startFen === START_FEN ? detectOpening(historyFens) : null),
+    [historyFens, startFen]
   );
 
   const displayedFen = historyFens[viewPly] ?? currentFen;
@@ -118,8 +137,8 @@ export function useChessGame(
   const displayedTurn = useMemo(() => getTurn(displayedFen), [displayedFen]);
 
   const gameResult: GameResult = useMemo(
-    () => evaluateGameResult(currentFen, resignedBy, historyFens),
-    [currentFen, resignedBy, historyFens]
+    () => evaluateGameResult(currentFen, resignedBy, historyFens, overrideEnd),
+    [currentFen, resignedBy, historyFens, overrideEnd]
   );
 
   const material = useMemo(
@@ -173,21 +192,25 @@ export function useChessGame(
 
   // Taşıyıcı dinleyicilerinin güncel oyun durumuna abonelik yenilemeden erişmesi için ref
   const latestStateRef = useRef({
+    startFen,
     moves,
     currentFen,
     historyFens,
     liveTurn,
     resignedBy,
+    overrideEnd,
     gameResult,
     viewPly,
     controllableSides,
   });
   latestStateRef.current = {
+    startFen,
     moves,
     currentFen,
     historyFens,
     liveTurn,
     resignedBy,
+    overrideEnd,
     gameResult,
     viewPly,
     controllableSides,
@@ -197,7 +220,12 @@ export function useChessGame(
     onStateChangeRef.current?.({ moves, resignedBy });
   }, [moves, resignedBy]);
 
-  // İleride bağlanacak Türkçe koç yorum motoru kancası
+  // Konum değiştiğinde eski ipucu okunu temizle
+  useEffect(() => {
+    setHintArrow(null);
+  }, [currentFen, isReviewMode]);
+
+  // Türkçe koç yorum motoru kancası
   useEffect(() => {
     if (!activeReviewedMove) {
       setCoachComment(null);
@@ -245,23 +273,25 @@ export function useChessGame(
       const nextResult = evaluateGameResult(
         recorded.fenAfter,
         state.resignedBy,
-        nextHistory
+        nextHistory,
+        state.overrideEnd
       );
 
       void transport.submitMove(attempt);
+      setHintArrow(null);
       setMoves((prev) => [...prev, recorded]);
       setViewPly(state.moves.length + 1);
+      onMoveCommittedRef.current?.(recorded.color);
       playMoveFeedback(recorded, nextResult);
     },
     [transport]
   );
 
-  // Online multiplayer için uzak hamle, pes ve PGN senkronizasyon dinleyicileri
+  // Online multiplayer için uzak hamle, pes, süre aşımı ve PGN senkronizasyon dinleyicileri
   useEffect(() => {
     const unsubMove = transport.onRemoteMove((attempt) => {
       const state = latestStateRef.current;
       if (state.gameResult.status !== 'playing') return;
-      // Online modda yalnızca rakibin sırasındaki hamle kabul edilir
       if (
         transport.mode === 'online' &&
         state.controllableSides.includes(state.liveTurn)
@@ -269,7 +299,6 @@ export function useChessGame(
         return;
       }
 
-      // Gelen her hamle yerel chess.js kurallarıyla doğrulanır
       const recorded = applyMove(
         state.currentFen,
         attempt,
@@ -281,7 +310,8 @@ export function useChessGame(
       const nextResult = evaluateGameResult(
         recorded.fenAfter,
         state.resignedBy,
-        nextHistory
+        nextHistory,
+        state.overrideEnd
       );
 
       const wasAtLatest = state.viewPly === state.moves.length;
@@ -289,6 +319,7 @@ export function useChessGame(
       if (wasAtLatest) {
         setViewPly(state.moves.length + 1);
       }
+      onMoveCommittedRef.current?.(recorded.color);
       playMoveFeedback(recorded, nextResult);
     });
 
@@ -301,6 +332,7 @@ export function useChessGame(
 
     let unsubSyncReq: (() => void) | undefined;
     let unsubSyncState: (() => void) | undefined;
+    let unsubTimeout: (() => void) | undefined;
 
     if (transport instanceof SupabaseGameTransport) {
       unsubSyncReq = transport.onSyncRequest(() => {
@@ -330,7 +362,10 @@ export function useChessGame(
           setViewPly(parsedMoves.length);
           const lastMove = parsedMoves[parsedMoves.length - 1];
           if (lastMove) {
-            const nextFens = [START_FEN, ...parsedMoves.map((m) => m.fenAfter)];
+            const nextFens = [
+              state.startFen,
+              ...parsedMoves.map((m) => m.fenAfter),
+            ];
             const nextRes = evaluateGameResult(
               lastMove.fenAfter,
               remote.resignedBy,
@@ -346,6 +381,17 @@ export function useChessGame(
           }
         }
       });
+
+      unsubTimeout = transport.onRemoteTimeout((loser) => {
+        const state = latestStateRef.current;
+        if (state.gameResult.status !== 'playing') return;
+        const winner: PieceColor = loser === 'w' ? 'b' : 'w';
+        setOverrideEnd({
+          winner,
+          reason: 'timeout',
+        });
+        playGameEndSound();
+      });
     }
 
     return () => {
@@ -353,6 +399,7 @@ export function useChessGame(
       unsubResign();
       unsubSyncReq?.();
       unsubSyncState?.();
+      unsubTimeout?.();
     };
   }, [transport]);
 
@@ -402,6 +449,68 @@ export function useChessGame(
     playGameEndSound();
   }, [gameResult.status, resignSide, transport]);
 
+  const handleAgreeDraw = useCallback(() => {
+    if (latestStateRef.current.gameResult.status !== 'playing') return;
+    botAbortRef.current?.abort();
+    botAbortRef.current = null;
+    setBotThinking(false);
+    setOverrideEnd({
+      winner: 'draw',
+      reason: 'draw_agreement',
+    });
+    playGameEndSound();
+  }, []);
+
+  const handleTimeout = useCallback(
+    (loser: PieceColor) => {
+      if (latestStateRef.current.gameResult.status !== 'playing') return;
+      botAbortRef.current?.abort();
+      botAbortRef.current = null;
+      setBotThinking(false);
+      const winner: PieceColor = loser === 'w' ? 'b' : 'w';
+      if (transport instanceof SupabaseGameTransport) {
+        void transport.sendTimeout(loser);
+      }
+      setOverrideEnd({
+        winner,
+        reason: 'timeout',
+      });
+      playGameEndSound();
+    },
+    [transport]
+  );
+
+  const handleTakeback = useCallback(() => {
+    if (transport.mode === 'online' || isReviewMode) return;
+    const state = latestStateRef.current;
+    if (state.moves.length === 0) return;
+
+    botAbortRef.current?.abort();
+    botAbortRef.current = null;
+    setBotThinking(false);
+    setPendingPromotion(null);
+    setHintArrow(null);
+    setResignedBy(null);
+    setOverrideEnd(null);
+
+    let removeCount = 1;
+    if (botConfig) {
+      // Bot modunda oyuncunun kendi sırasına dön
+      if (state.liveTurn === botConfig.playerColor && state.moves.length >= 2) {
+        removeCount = 2;
+      } else {
+        removeCount = 1;
+      }
+    }
+
+    const nextMoves = state.moves.slice(
+      0,
+      Math.max(0, state.moves.length - removeCount)
+    );
+    setMoves(nextMoves);
+    setViewPly(nextMoves.length);
+  }, [botConfig, isReviewMode, transport.mode]);
+
   const cancelReview = useCallback(() => {
     reviewAbortRef.current?.abort();
     reviewAbortRef.current = null;
@@ -409,14 +518,25 @@ export function useChessGame(
   }, []);
 
   const hydrateGame = useCallback(
-    (nextMoves: RecordedMove[], nextResignedBy: PieceColor | null = null) => {
+    (
+      nextMoves: RecordedMove[],
+      nextResignedBy: PieceColor | null = null,
+      nextStartFen: string = START_FEN,
+      nextOverrideEnd: GameEndOverride | null = null
+    ) => {
       reviewAbortRef.current?.abort();
       reviewAbortRef.current = null;
       botAbortRef.current?.abort();
       botAbortRef.current = null;
+      hintAbortRef.current?.abort();
+      hintAbortRef.current = null;
       setBotThinking(false);
+      setHintArrow(null);
+      setHintLoading(false);
+      setStartFen(nextStartFen);
       setMoves(nextMoves);
       setResignedBy(nextResignedBy);
+      setOverrideEnd(nextOverrideEnd);
       setViewPly(nextMoves.length);
       setPendingPromotion(null);
       setReviewResult(null);
@@ -427,8 +547,53 @@ export function useChessGame(
   );
 
   const handleNewGame = useCallback(() => {
-    hydrateGame([], null);
+    hydrateGame([], null, START_FEN, null);
   }, [hydrateGame]);
+
+  const requestHint = useCallback(async () => {
+    const state = latestStateRef.current;
+    if (
+      transport.mode === 'online' ||
+      state.gameResult.status !== 'playing' ||
+      isReviewMode ||
+      hintLoading
+    ) {
+      return;
+    }
+
+    hintAbortRef.current?.abort();
+    const controller = new AbortController();
+    hintAbortRef.current = controller;
+    setHintLoading(true);
+
+    const client = new StockfishClient();
+    try {
+      await client.init(1, controller.signal);
+      await client.resetFullStrength(1, controller.signal);
+      const evaluation = await client.evaluatePosition(
+        state.currentFen,
+        10,
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      const parsed = parseUci(evaluation.bestMoveUci);
+      if (parsed) {
+        setHintArrow({
+          from: parsed.from,
+          to: parsed.to,
+          color: 'rgba(92, 156, 230, 0.9)',
+        });
+      }
+    } catch {
+      // İptal veya motor hatası sessizce geçilir
+    } finally {
+      client.terminate();
+      if (hintAbortRef.current === controller) {
+        hintAbortRef.current = null;
+        setHintLoading(false);
+      }
+    }
+  }, [hintLoading, isReviewMode, transport.mode]);
 
   // Bot dışı moda geçildiğinde bot motorunu mutlaka tam güce sıfırla ve kapat
   useEffect(() => {
@@ -486,7 +651,8 @@ export function useChessGame(
         const nextResult = evaluateGameResult(
           recorded.fenAfter,
           state.resignedBy,
-          nextHistory
+          nextHistory,
+          state.overrideEnd
         );
 
         const wasAtLatest = state.viewPly === state.moves.length;
@@ -494,11 +660,11 @@ export function useChessGame(
         if (wasAtLatest) {
           setViewPly(state.moves.length + 1);
         }
+        onMoveCommittedRef.current?.(recorded.color);
         playMoveFeedback(recorded, nextResult);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        // Bot motoru beklenmedik bir hata verirse sessizce sıfırla
         void botControllerRef.current?.resetAndTerminate();
       })
       .finally(() => {
@@ -525,46 +691,53 @@ export function useChessGame(
     moves.length,
   ]);
 
-  const startReview = useCallback(async () => {
-    if (moves.length === 0) return;
+  const startReview = useCallback(
+    async (movesOverride?: RecordedMove[]) => {
+      const targetMoves = movesOverride ?? latestStateRef.current.moves;
+      if (targetMoves.length === 0) return;
 
-    reviewAbortRef.current?.abort();
-    botAbortRef.current?.abort();
-    botAbortRef.current = null;
-    setBotThinking(false);
+      reviewAbortRef.current?.abort();
+      botAbortRef.current?.abort();
+      botAbortRef.current = null;
+      hintAbortRef.current?.abort();
+      hintAbortRef.current = null;
+      setBotThinking(false);
+      setHintArrow(null);
+      setHintLoading(false);
 
-    // Kritik motor sıfırlama: Game Review başlamadan önce bot motorunu tam güce sıfırla ve kapat
-    await botControllerRef.current?.resetAndTerminate();
+      // Kritik motor sıfırlama: Game Review başlamadan önce bot motorunu tam güce sıfırla ve kapat
+      await botControllerRef.current?.resetAndTerminate();
 
-    const controller = new AbortController();
-    reviewAbortRef.current = controller;
+      const controller = new AbortController();
+      reviewAbortRef.current = controller;
 
-    try {
-      const result = await runGameReview({
-        moves,
-        signal: controller.signal,
-        onProgress: setReviewProgress,
-      });
-      setReviewResult(result);
-      // Analiz bitince ilk hamleden veya son hamleden gezinmeye hazır tut
-      setViewPly(1);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        setReviewProgress({ status: 'idle', current: 0, total: 0 });
-        return;
+      try {
+        const result = await runGameReview({
+          moves: targetMoves,
+          signal: controller.signal,
+          onProgress: setReviewProgress,
+        });
+        setReviewResult(result);
+        setViewPly(1);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setReviewProgress({ status: 'idle', current: 0, total: 0 });
+          return;
+        }
+        setReviewProgress({
+          status: 'error',
+          current: 0,
+          total: targetMoves.length + 1,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        if (reviewAbortRef.current === controller) {
+          reviewAbortRef.current = null;
+        }
       }
-      setReviewProgress({
-        status: 'error',
-        current: 0,
-        total: moves.length + 1,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      if (reviewAbortRef.current === controller) {
-        reviewAbortRef.current = null;
-      }
-    }
-  }, [moves]);
+    },
+    []
+  );
 
   // Klavye ok tuşları ile hamleler arasında gezinme
   useEffect(() => {
@@ -572,8 +745,12 @@ export function useChessGame(
       if (moves.length === 0 || pendingPromotion) return;
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
       ) {
+        return;
+      }
+      if (document.querySelector('dialog[open]')) {
         return;
       }
 
@@ -600,17 +777,21 @@ export function useChessGame(
     return () => {
       reviewAbortRef.current?.abort();
       botAbortRef.current?.abort();
+      hintAbortRef.current?.abort();
       void botControllerRef.current?.resetAndTerminate();
     };
   }, []);
 
   return {
+    startFen,
     moves,
+    currentFen,
     displayedFen,
     liveTurn,
     displayedTurn,
     gameResult,
     material,
+    detectedOpening,
     viewPly,
     setViewPly,
     interactive,
@@ -619,10 +800,16 @@ export function useChessGame(
     displayedLastMove,
     pendingPromotion,
     botThinking,
+    hintArrow,
+    hintLoading,
+    requestHint,
     handleMoveAttempt,
     handleSelectPromotion,
     handleCancelPromotion,
     handleResign,
+    handleAgreeDraw,
+    handleTimeout,
+    handleTakeback,
     handleNewGame,
     hydrateGame,
     isReviewMode,

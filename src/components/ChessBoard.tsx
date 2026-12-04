@@ -206,8 +206,10 @@ interface ChessBoardProps {
   interactive: boolean;
   controllableSides: PieceColor[];
   orientation?: PieceColor;
+  showCoordinates?: boolean;
   lastMove?: { from: Square; to: Square } | null;
   bestMoveArrow?: BoardArrow | null;
+  hintArrow?: BoardArrow | null;
   moveBadge?: SquareBadgeOverlay | null;
   onMoveAttempt: (from: Square, to: Square) => void;
 }
@@ -221,6 +223,11 @@ interface DragState {
   clientY: number;
   squareSize: number;
   moved: boolean;
+}
+
+interface RightClickDrawState {
+  from: Square;
+  color: string;
 }
 
 function squareToCoords(
@@ -237,13 +244,36 @@ function squareToCoords(
   };
 }
 
+function buildArrowGeometry(arrow: BoardArrow, orientation: PieceColor) {
+  const start = squareToCoords(arrow.from, orientation);
+  const end = squareToCoords(arrow.to, orientation);
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return null;
+
+  const trim = 22;
+  const ux = dx / len;
+  const uy = dy / len;
+
+  return {
+    x1: start.x + ux * 16,
+    y1: start.y + uy * 16,
+    x2: end.x - ux * trim,
+    y2: end.y - uy * trim,
+    color: arrow.color ?? 'rgba(126, 178, 73, 0.88)',
+  };
+}
+
 export function ChessBoard({
   fen,
   interactive,
   controllableSides,
   orientation = 'w',
+  showCoordinates = true,
   lastMove,
   bestMoveArrow,
+  hintArrow,
   moveBadge,
   onMoveAttempt,
 }: ChessBoardProps) {
@@ -253,8 +283,14 @@ export function ChessBoard({
   const prevFenRef = useRef<string>(fen);
   const prevOrientationRef = useRef<PieceColor>(orientation);
   const suppressClickRef = useRef(false);
+  const rightDrawRef = useRef<RightClickDrawState | null>(null);
+
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
+  const [markedSquares, setMarkedSquares] = useState<Set<Square>>(
+    () => new Set()
+  );
+  const [userArrows, setUserArrows] = useState<BoardArrow[]>([]);
 
   const matrix = useMemo(() => getBoardMatrix(fen), [fen]);
   const turn = useMemo(() => getTurn(fen), [fen]);
@@ -268,6 +304,8 @@ export function ChessBoard({
   useEffect(() => {
     setSelectedSquare(null);
     setDragState(null);
+    setMarkedSquares(new Set());
+    setUserArrows([]);
   }, [fen, orientation, controllableSides]);
 
   // Boyama öncesi FLIP kayma animasyonu: GPU transform ile sıfır çift taş ve sıfır titreme
@@ -277,7 +315,6 @@ export function ChessBoard({
     prevFenRef.current = fen;
     prevOrientationRef.current = orientation;
 
-    // Hızlı art arda hamlelerde önceki animasyonları temizle
     for (const [sq, anim] of activeAnimsRef.current.entries()) {
       anim.cancel();
       pieceRefs.current.get(sq)?.classList.remove('sliding');
@@ -370,7 +407,54 @@ export function ChessBoard({
         controllableSides.includes(piece.color)
     );
 
+  const clearAnnotations = () => {
+    if (markedSquares.size > 0) setMarkedSquares(new Set());
+    if (userArrows.length > 0) setUserArrows([]);
+  };
+
+  const handleBoardMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button === 2) {
+      const sq = getSquareFromPoint(e.clientX, e.clientY);
+      if (!sq) return;
+      const color = e.shiftKey
+        ? 'rgba(126, 178, 73, 0.85)'
+        : e.altKey
+          ? 'rgba(92, 156, 230, 0.85)'
+          : 'rgba(223, 132, 44, 0.86)';
+      rightDrawRef.current = { from: sq, color };
+    }
+  };
+
+  const handleBoardMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 2 || !rightDrawRef.current) return;
+    const start = rightDrawRef.current;
+    rightDrawRef.current = null;
+
+    const target = getSquareFromPoint(e.clientX, e.clientY);
+    if (!target) return;
+
+    if (target === start.from) {
+      setMarkedSquares((prev) => {
+        const next = new Set(prev);
+        if (next.has(target)) next.delete(target);
+        else next.add(target);
+        return next;
+      });
+    } else {
+      setUserArrows((prev) => {
+        const existsIdx = prev.findIndex(
+          (a) => a.from === start.from && a.to === target
+        );
+        if (existsIdx >= 0) {
+          return prev.filter((_, i) => i !== existsIdx);
+        }
+        return [...prev, { from: start.from, to: target, color: start.color }];
+      });
+    }
+  };
+
   const handleSquareClick = (square: Square, piece: BoardPiece | null) => {
+    clearAnnotations();
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
       return;
@@ -404,6 +488,7 @@ export function ChessBoard({
   ) => {
     if (!canInteractWithPiece(piece) || e.button !== 0) return;
 
+    clearAnnotations();
     const rect = boardRef.current?.getBoundingClientRect();
     const squareSize = rect ? rect.width / 8 : 64;
 
@@ -449,31 +534,40 @@ export function ChessBoard({
     }
   };
 
-  const arrowGeometry = useMemo(() => {
-    if (!bestMoveArrow) return null;
-    const start = squareToCoords(bestMoveArrow.from, orientation);
-    const end = squareToCoords(bestMoveArrow.to, orientation);
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 1) return null;
+  const renderedArrows = useMemo(() => {
+    const list: Array<{
+      id: string;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      color: string;
+    }> = [];
 
-    // Ok ucunu karenin merkezinde temiz sonlandırmak için gövdeyi kısalt
-    const trim = 22;
-    const ux = dx / len;
-    const uy = dy / len;
+    if (bestMoveArrow) {
+      const geom = buildArrowGeometry(bestMoveArrow, orientation);
+      if (geom) list.push({ id: 'best', ...geom });
+    }
+    if (hintArrow) {
+      const geom = buildArrowGeometry(hintArrow, orientation);
+      if (geom) list.push({ id: 'hint', ...geom });
+    }
+    userArrows.forEach((ua, idx) => {
+      const geom = buildArrowGeometry(ua, orientation);
+      if (geom) list.push({ id: `usr-${idx}`, ...geom });
+    });
 
-    return {
-      x1: start.x + ux * 16,
-      y1: start.y + uy * 16,
-      x2: end.x - ux * trim,
-      y2: end.y - uy * trim,
-      color: bestMoveArrow.color ?? 'rgba(126, 178, 73, 0.88)',
-    };
-  }, [bestMoveArrow, orientation]);
+    return list;
+  }, [bestMoveArrow, hintArrow, userArrows, orientation]);
 
   return (
-    <div className="board-frame" ref={boardRef}>
+    <div
+      className="board-frame"
+      ref={boardRef}
+      onContextMenu={(e) => e.preventDefault()}
+      onMouseDown={handleBoardMouseDown}
+      onMouseUp={handleBoardMouseUp}
+    >
       <div className="board-grid" role="grid" aria-label="Satranç tahtası">
         {displayRanks.map((rank, visualRow) =>
           displayFiles.map((file, visualCol) => {
@@ -486,6 +580,7 @@ export function ChessBoard({
             const isLastMove =
               lastMove?.from === square || lastMove?.to === square;
             const isInCheck = checkedKingSquare === square;
+            const isMarked = markedSquares.has(square);
             const legal = legalTargets.get(square);
             const isDraggingSource = Boolean(
               dragState?.moved && dragState.from === square
@@ -499,6 +594,7 @@ export function ChessBoard({
               isLastMove ? 'last-move' : '',
               isSelected ? 'selected' : '',
               isInCheck ? 'in-check' : '',
+              isMarked ? 'right-marked' : '',
             ]
               .filter(Boolean)
               .join(' ');
@@ -511,12 +607,12 @@ export function ChessBoard({
                 data-square={square}
                 onClick={() => handleSquareClick(square, piece)}
               >
-                {visualCol === 0 && (
+                {showCoordinates && visualCol === 0 && (
                   <span className="square-coord-rank" aria-hidden="true">
                     {rank}
                   </span>
                 )}
-                {visualRow === 7 && (
+                {showCoordinates && visualRow === 7 && (
                   <span className="square-coord-file" aria-hidden="true">
                     {file}
                   </span>
@@ -570,37 +666,40 @@ export function ChessBoard({
         )}
       </div>
 
-      {arrowGeometry && (
+      {renderedArrows.length > 0 && (
         <svg
           className="board-arrow-overlay"
           viewBox="0 0 800 800"
           aria-hidden="true"
         >
           <defs>
-            <marker
-              id="best-move-arrowhead"
-              markerWidth="4.2"
-              markerHeight="4.2"
-              refX="1.8"
-              refY="2.1"
-              orient="auto"
-            >
-              <polygon
-                points="0 0, 4.2 2.1, 0 4.2"
-                fill={arrowGeometry.color}
-              />
-            </marker>
+            {renderedArrows.map((a) => (
+              <marker
+                key={a.id}
+                id={`arrowhead-${a.id}`}
+                markerWidth="4.2"
+                markerHeight="4.2"
+                refX="1.8"
+                refY="2.1"
+                orient="auto"
+              >
+                <polygon points="0 0, 4.2 2.1, 0 4.2" fill={a.color} />
+              </marker>
+            ))}
           </defs>
-          <line
-            x1={arrowGeometry.x1}
-            y1={arrowGeometry.y1}
-            x2={arrowGeometry.x2}
-            y2={arrowGeometry.y2}
-            stroke={arrowGeometry.color}
-            strokeWidth="15"
-            strokeLinecap="round"
-            markerEnd="url(#best-move-arrowhead)"
-          />
+          {renderedArrows.map((a) => (
+            <line
+              key={a.id}
+              x1={a.x1}
+              y1={a.y1}
+              x2={a.x2}
+              y2={a.y2}
+              stroke={a.color}
+              strokeWidth="15"
+              strokeLinecap="round"
+              markerEnd={`url(#arrowhead-${a.id})`}
+            />
+          ))}
         </svg>
       )}
 
@@ -623,3 +722,4 @@ export function ChessBoard({
     </div>
   );
 }
+

@@ -1,5 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type { GameResult, PieceColor, RecordedMove } from '../types/chess';
+import type {
+  GameMetadata,
+  GameResult,
+  PieceColor,
+  RecordedMove,
+  TimeControlId,
+} from '../types/chess';
 import type {
   GameReviewResult,
   ReviewedMove,
@@ -10,9 +16,12 @@ import {
   type BotElo,
   type BotSideChoice,
 } from '../engine/botPlayer';
+import type { OpeningInfo } from '../engine/openingBook';
+import { TIME_CONTROLS } from '../core/eloRating';
 import {
   isValidRoomCode,
   normalizeRoomCode,
+  type OnlineChatMessage,
   type TransportConnectionStatus,
 } from '../extensions/transport';
 import { MoveList } from './MoveList';
@@ -23,6 +32,9 @@ export interface OnlineRoomInfo {
   playerColor: PieceColor;
   status: TransportConnectionStatus;
   errorMessage?: string | null;
+  rated: boolean;
+  opponentName?: string;
+  opponentElo?: number;
 }
 
 export interface BotPanelInfo {
@@ -38,7 +50,10 @@ interface SidePanelProps {
   envWarning: string | null;
   onlineRoom: OnlineRoomInfo | null;
   botInfo: BotPanelInfo | null;
-  soundEnabled: boolean;
+  timeControlId: TimeControlId;
+  onlineRated: boolean;
+  gameMetadata: GameMetadata | null;
+  detectedOpening: OpeningInfo | null;
   turn: PieceColor;
   resignSide: PieceColor;
   gameResult: GameResult;
@@ -49,7 +64,15 @@ interface SidePanelProps {
   reviewResult: GameReviewResult | null;
   activeReviewedMove: ReviewedMove | null;
   coachComment?: string | null;
-  onToggleSound: () => void;
+  hintLoading: boolean;
+  // Online multiplayer actions
+  incomingDrawOffer: boolean;
+  outgoingDrawOffer: boolean;
+  incomingRematchOffer: boolean;
+  outgoingRematchOffer: boolean;
+  chatMessages: OnlineChatMessage[];
+  onChangeTimeControl: (tc: TimeControlId) => void;
+  onToggleOnlineRated: () => void;
   onSelectLocalMode: () => void;
   onSelectBotMode: () => void;
   onChangeBotElo: (elo: BotElo) => void;
@@ -61,8 +84,16 @@ interface SidePanelProps {
   onSelectPly: (ply: number) => void;
   onStartReview: () => void;
   onCancelReview: () => void;
+  onTakeback: () => void;
+  onRequestHint: () => void;
+  onOfferDraw: () => void;
+  onRespondDraw: (accepted: boolean) => void;
+  onOfferRematch: () => void;
+  onAcceptRematch: () => void;
+  onSendChat: (text: string) => void;
   onResign: () => void;
   onNewGame: () => void;
+  onOpenPgn: () => void;
 }
 
 function legacyCopy(text: string): boolean {
@@ -98,13 +129,18 @@ const BOT_SIDE_OPTIONS: ReadonlyArray<{ id: BotSideChoice; label: string }> = [
   { id: 'random', label: 'Rastgele' },
 ];
 
+const QUICK_CHAT_PHRASES = ['İyi oyunlar!', 'Güzel hamle!', 'Tebrikler!', 'Rövanş?'];
+
 export function SidePanel({
   gameMode,
   supabaseConfigured,
   envWarning,
   onlineRoom,
   botInfo,
-  soundEnabled,
+  timeControlId,
+  onlineRated,
+  gameMetadata,
+  detectedOpening,
   turn,
   resignSide,
   gameResult,
@@ -115,7 +151,14 @@ export function SidePanel({
   reviewResult,
   activeReviewedMove,
   coachComment,
-  onToggleSound,
+  hintLoading,
+  incomingDrawOffer,
+  outgoingDrawOffer,
+  incomingRematchOffer,
+  outgoingRematchOffer,
+  chatMessages,
+  onChangeTimeControl,
+  onToggleOnlineRated,
   onSelectLocalMode,
   onSelectBotMode,
   onChangeBotElo,
@@ -127,20 +170,33 @@ export function SidePanel({
   onSelectPly,
   onStartReview,
   onCancelReview,
+  onTakeback,
+  onRequestHint,
+  onOfferDraw,
+  onRespondDraw,
+  onOfferRematch,
+  onAcceptRematch,
+  onSendChat,
   onResign,
   onNewGame,
+  onOpenPgn,
 }: SidePanelProps) {
   const roomInputId = useId();
   const roomHintId = useId();
   const roomErrorId = useId();
   const roomCodeDisplayId = useId();
+  const chatInputId = useId();
 
   const [joinFormOpen, setJoinFormOpen] = useState(false);
   const [roomInput, setRoomInput] = useState('');
   const [roomInputTouched, setRoomInputTouched] = useState(false);
   const [roomSubmitError, setRoomSubmitError] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState('');
 
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
+    'idle'
+  );
   const [copyMessage, setCopyMessage] = useState('');
   const copyTimerRef = useRef<number | null>(null);
   const lastCopyAnnouncementRef = useRef('');
@@ -151,6 +207,9 @@ export function SidePanel({
       setRoomInput('');
       setRoomInputTouched(false);
       setRoomSubmitError(null);
+    }
+    if (gameMode !== 'online') {
+      setChatOpen(false);
     }
   }, [gameMode, onlineRoom?.roomCode]);
 
@@ -223,6 +282,13 @@ export function SidePanel({
     onJoinRoom(normalized);
   };
 
+  const handleChatSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!chatDraft.trim()) return;
+    onSendChat(chatDraft);
+    setChatDraft('');
+  };
+
   const reportCopy = (ok: boolean) => {
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
@@ -260,17 +326,30 @@ export function SidePanel({
 
   const modePillLabel = isReviewMode
     ? 'Game Review'
-    : gameMode === 'online'
-      ? 'Online'
-      : gameMode === 'bot' && botInfo
-        ? `Bot · ${botInfo.elo}`
-        : 'Yerel Oyun';
+    : gameMetadata?.source === 'chesscom'
+      ? 'Chess.com'
+      : gameMetadata?.source === 'pgn'
+        ? 'PGN Analiz'
+        : gameMode === 'online'
+          ? onlineRoom?.rated
+            ? 'Online · ELO'
+            : 'Online'
+          : gameMode === 'bot' && botInfo
+            ? `Bot · ${botInfo.elo}`
+            : 'Yerel Oyun';
+
+  const openingBanner =
+    detectedOpening
+      ? `${detectedOpening.eco} · ${detectedOpening.name}`
+      : gameMetadata?.opening
+        ? `${gameMetadata.eco ? `${gameMetadata.eco} · ` : ''}${gameMetadata.opening}`
+        : null;
 
   return (
     <aside className="side-panel" aria-label="Oyun ve analiz paneli">
       <header className="panel-header">
         <div className="panel-title-row">
-          <h1 className="panel-title">Satranç</h1>
+          <h2 className="panel-title">Oyun Paneli</h2>
           <div className="panel-header-actions">
             <span
               className={`mode-pill${
@@ -285,48 +364,6 @@ export function SidePanel({
             >
               {modePillLabel}
             </span>
-            <button
-              type="button"
-              className={`icon-btn sound-toggle${soundEnabled ? ' active' : ''}`}
-              aria-label="Taş ses efektleri"
-              aria-pressed={soundEnabled}
-              onClick={onToggleSound}
-              title={soundEnabled ? 'Sesi kapat' : 'Sesi aç'}
-            >
-              {soundEnabled ? (
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                </svg>
-              ) : (
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                  <line x1="23" y1="9" x2="17" y2="15" />
-                  <line x1="17" y1="9" x2="23" y2="15" />
-                </svg>
-              )}
-            </button>
           </div>
         </div>
         <div className={`status-line${isFinished ? ' finished' : ''}`}>
@@ -347,7 +384,7 @@ export function SidePanel({
               onSelectLocalMode();
             }}
           >
-            Yerel Oyun
+            Yerel
           </button>
           <button
             type="button"
@@ -390,9 +427,39 @@ export function SidePanel({
             }
             onClick={handleOpenJoinForm}
           >
-            Odaya Katıl
+            Katıl
           </button>
         </div>
+
+        {/* Süre Kontrolü & Puanlı ELO ayarı */}
+        {gameMode !== 'online' && !joinFormOpen && !isReviewMode && (
+          <div className="time-control-strip">
+            <div className="tc-row">
+              <span className="bot-label">Süre</span>
+              <div className="tc-grid" role="group" aria-label="Süre kontrolü">
+                {TIME_CONTROLS.map((tc) => (
+                  <button
+                    key={tc.id}
+                    type="button"
+                    className={`bot-chip${timeControlId === tc.id ? ' active' : ''}`}
+                    aria-pressed={timeControlId === tc.id}
+                    onClick={() => onChangeTimeControl(tc.id)}
+                  >
+                    {tc.id === 'unlimited' ? '∞' : tc.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="rated-toggle-row">
+              <input
+                type="checkbox"
+                checked={onlineRated}
+                onChange={onToggleOnlineRated}
+              />
+              <span>Online odaları Puanlı (ELO) kur</span>
+            </label>
+          </div>
+        )}
 
         {envWarning && gameMode !== 'bot' && (
           <div className="env-warning" role="status" aria-live="polite">
@@ -404,7 +471,11 @@ export function SidePanel({
           <div className="bot-strip" aria-label="Bot ayarları">
             <div className="bot-row">
               <span className="bot-label">ELO</span>
-              <div className="bot-elo-grid" role="group" aria-label="Bot ELO seviyesi">
+              <div
+                className="bot-elo-grid"
+                role="group"
+                aria-label="Bot ELO seviyesi"
+              >
                 {BOT_ELO_LEVELS.map((elo) => (
                   <button
                     key={elo}
@@ -420,7 +491,11 @@ export function SidePanel({
             </div>
             <div className="bot-row">
               <span className="bot-label">Taraf</span>
-              <div className="bot-side-grid" role="group" aria-label="Oyuncu tarafı">
+              <div
+                className="bot-side-grid"
+                role="group"
+                aria-label="Oyuncu tarafı"
+              >
                 {BOT_SIDE_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
@@ -545,9 +620,13 @@ export function SidePanel({
                   </span>
                 </span>
               </div>
-              <span className="room-color-tag">
-                {onlineRoom.playerColor === 'w' ? 'Beyaz (Sen)' : 'Siyah (Sen)'}
-              </span>
+              <button
+                type="button"
+                className={`chip-btn${chatOpen ? ' active' : ''}`}
+                onClick={() => setChatOpen((v) => !v)}
+              >
+                Sohbet{chatMessages.length > 0 ? ` (${chatMessages.length})` : ''}
+              </button>
             </div>
             <div className="room-status-row">
               <span
@@ -558,6 +637,7 @@ export function SidePanel({
                 {onlineRoom.status === 'connecting' && onlineRoom.errorMessage
                   ? onlineRoom.errorMessage
                   : CONNECTION_LABELS[onlineRoom.status]}
+                {onlineRoom.rated ? ' · Puanlı ELO' : ' · Dostluk'}
               </span>
             </div>
             {onlineRoom.status === 'error' && onlineRoom.errorMessage && (
@@ -577,7 +657,98 @@ export function SidePanel({
             )}
           </div>
         )}
+
+        {/* Gelen beraberlik veya rövanş teklifi */}
+        {incomingDrawOffer && !isFinished && (
+          <div className="offer-banner" role="status">
+            <span>Rakip beraberlik teklif etti</span>
+            <div className="offer-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => onRespondDraw(true)}
+              >
+                Kabul
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onRespondDraw(false)}
+              >
+                Reddet
+              </button>
+            </div>
+          </div>
+        )}
+
+        {incomingRematchOffer && isFinished && (
+          <div className="offer-banner" role="status">
+            <span>Rakip rövanş teklif etti</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={onAcceptRematch}
+            >
+              Rövanşı Kabul Et
+            </button>
+          </div>
+        )}
+
+        {/* Online oda sohbeti */}
+        {gameMode === 'online' && chatOpen && (
+          <div className="room-chat-box">
+            <div className="room-chat-messages">
+              {chatMessages.length === 0 ? (
+                <div className="chat-empty">Henüz mesaj yok.</div>
+              ) : (
+                chatMessages.map((m) => (
+                  <div key={m.id} className="chat-line">
+                    <strong>{m.senderName}:</strong> <span>{m.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="chat-quick-row">
+              {QUICK_CHAT_PHRASES.map((phrase) => (
+                <button
+                  key={phrase}
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => onSendChat(phrase)}
+                >
+                  {phrase}
+                </button>
+              ))}
+            </div>
+            <form className="chat-form" onSubmit={handleChatSubmit}>
+              <label htmlFor={chatInputId} className="sr-only">
+                Mesaj yaz
+              </label>
+              <input
+                id={chatInputId}
+                type="text"
+                className="text-input chat-input"
+                value={chatDraft}
+                onChange={(e) => setChatDraft(e.target.value)}
+                placeholder="Mesaj yaz..."
+                maxLength={240}
+              />
+              <button type="submit" className="btn btn-sm btn-primary">
+                Gönder
+              </button>
+            </form>
+          </div>
+        )}
       </div>
+
+      {openingBanner && (
+        <div className="opening-banner" title={openingBanner}>
+          <span className="opening-icon" aria-hidden="true">
+            📖
+          </span>
+          <span className="opening-text">{openingBanner}</span>
+        </div>
+      )}
 
       {isAnalyzing && (
         <div className="review-banner" role="status" aria-live="polite">
@@ -613,7 +784,9 @@ export function SidePanel({
         <ReviewSummary
           review={reviewResult}
           activeReviewedMove={activeReviewedMove}
+          activePly={activePly}
           coachComment={coachComment}
+          onSelectPly={onSelectPly}
         />
       )}
 
@@ -666,15 +839,75 @@ export function SidePanel({
       )}
 
       <div className="controls-bar">
-        {isFinished && !reviewResult && !isAnalyzing && (
+        {moves.length > 0 && !reviewResult && !isAnalyzing && (
           <button
             type="button"
-            className="btn btn-primary"
+            className={`btn${isFinished ? ' btn-primary' : ''}`}
             onClick={onStartReview}
-            disabled={moves.length === 0}
           >
-            Game Review
+            Game Review (Stockfish Analiz)
           </button>
+        )}
+
+        {/* Yardımcı oyun aksiyonları: Geri Al + İpucu + PGN veya Beraberlik + Rövanş */}
+        {gameMode !== 'online' ? (
+          <div className="controls-row-3">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onTakeback}
+              disabled={moves.length === 0 || isReviewMode}
+              title="Son hamleyi geri al"
+            >
+              Geri Al
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onRequestHint}
+              disabled={isFinished || isReviewMode || hintLoading}
+              title="Stockfish ipucu oku"
+            >
+              {hintLoading ? 'Düşünüyor...' : 'İpucu'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onOpenPgn}
+              title="PGN indir veya yükle"
+            >
+              PGN
+            </button>
+          </div>
+        ) : (
+          <div className="controls-row">
+            {!isFinished ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={onOfferDraw}
+                disabled={outgoingDrawOffer}
+              >
+                {outgoingDrawOffer ? 'Teklif Gönderildi' : 'Beraberlik Teklif Et'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={onOfferRematch}
+                disabled={outgoingRematchOffer}
+              >
+                {outgoingRematchOffer ? 'Rövanş Bekleniyor' : 'Rövanş Teklif Et'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onOpenPgn}
+            >
+              PGN
+            </button>
+          </div>
         )}
 
         <div className="controls-row">
@@ -701,7 +934,7 @@ export function SidePanel({
 
         {isReviewMode && (
           <div className="kbd-hint">
-            Klavye: ← / → ile hamleler arasında gezinin
+            Klavye: ← / → hamle gezinme · F tahtayı çevir · Sağ tık ok çiz
           </div>
         )}
       </div>

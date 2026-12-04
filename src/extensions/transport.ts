@@ -8,6 +8,7 @@ import type {
   MoveAttempt,
   PieceColor,
   PromotionPiece,
+  TimeControlId,
 } from '../types/chess';
 
 /**
@@ -42,9 +43,25 @@ export interface RemoteSyncPayload {
   resignedBy: PieceColor | null;
 }
 
+export interface OnlinePlayerPresence {
+  username: string;
+  elo: number;
+  timeControlId?: TimeControlId;
+  rated?: boolean;
+}
+
+export interface OnlineChatMessage {
+  id: string;
+  senderName: string;
+  side: PieceColor;
+  text: string;
+  timestamp: number;
+}
+
 export interface SupabaseTransportOptions {
   roomCode: string;
   playerColor: PieceColor;
+  playerProfile?: OnlinePlayerPresence;
   client?: SupabaseClient;
   env?: Record<string, string | undefined>;
   subscribeTimeoutMs?: number;
@@ -461,6 +478,7 @@ export class SupabaseGameTransport implements GameTransport {
   private readonly client: SupabaseClient;
   private readonly config: SupabaseConfig | null;
   private readonly clientId: string;
+  private readonly playerProfile?: OnlinePlayerPresence;
   private readonly subscribeTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly retryBaseDelayMs: number;
@@ -469,6 +487,7 @@ export class SupabaseGameTransport implements GameTransport {
   private channel: RealtimeChannel | null = null;
   private status: TransportConnectionStatus = 'connecting';
   private lastError: string | null = null;
+  private opponentProfile: OnlinePlayerPresence | null = null;
   private subscribed = false;
   private disposed = false;
   private retryCount = 0;
@@ -483,6 +502,15 @@ export class SupabaseGameTransport implements GameTransport {
   private readonly syncStateHandlers = new Set<
     (state: RemoteSyncPayload) => void
   >();
+  private readonly opponentProfileHandlers = new Set<
+    (profile: OnlinePlayerPresence | null) => void
+  >();
+  private readonly drawOfferHandlers = new Set<(fromSide: PieceColor) => void>();
+  private readonly drawResponseHandlers = new Set<(accepted: boolean) => void>();
+  private readonly rematchOfferHandlers = new Set<(fromSide: PieceColor) => void>();
+  private readonly rematchAcceptHandlers = new Set<() => void>();
+  private readonly timeoutHandlers = new Set<(loser: PieceColor) => void>();
+  private readonly chatHandlers = new Set<(msg: OnlineChatMessage) => void>();
   private readonly pendingBroadcasts: Array<{
     event: string;
     payload: Record<string, unknown>;
@@ -496,6 +524,7 @@ export class SupabaseGameTransport implements GameTransport {
 
     this.roomCode = normalized;
     this.playerColor = options.playerColor;
+    this.playerProfile = options.playerProfile;
     this.clientId = createClientId();
     this.subscribeTimeoutMs =
       options.subscribeTimeoutMs ?? DEFAULT_SUBSCRIBE_TIMEOUT_MS;
@@ -603,6 +632,7 @@ export class SupabaseGameTransport implements GameTransport {
     const opponentColor: PieceColor = this.playerColor === 'w' ? 'b' : 'w';
     const presenceState = channel.presenceState<Record<string, unknown>>();
     let opponentPresent = false;
+    let foundProfile: OnlinePlayerPresence | null = null;
 
     for (const entries of Object.values(presenceState)) {
       if (!Array.isArray(entries)) continue;
@@ -613,10 +643,35 @@ export class SupabaseGameTransport implements GameTransport {
           entry.clientId !== this.clientId
         ) {
           opponentPresent = true;
+          if (typeof entry.username === 'string' && entry.username.trim()) {
+            foundProfile = {
+              username: entry.username.trim(),
+              elo: typeof entry.elo === 'number' ? entry.elo : 1200,
+              timeControlId:
+                typeof entry.timeControlId === 'string'
+                  ? (entry.timeControlId as TimeControlId)
+                  : undefined,
+              rated:
+                typeof entry.rated === 'boolean' ? entry.rated : undefined,
+            };
+          }
           break;
         }
       }
       if (opponentPresent) break;
+    }
+
+    const prev = this.opponentProfile;
+    const changed =
+      prev?.username !== foundProfile?.username ||
+      prev?.elo !== foundProfile?.elo ||
+      prev?.timeControlId !== foundProfile?.timeControlId ||
+      prev?.rated !== foundProfile?.rated;
+    if (changed) {
+      this.opponentProfile = foundProfile;
+      for (const handler of this.opponentProfileHandlers) {
+        handler(foundProfile);
+      }
     }
 
     this.setStatus(opponentPresent ? 'connected' : 'waiting', null);
@@ -727,6 +782,79 @@ export class SupabaseGameTransport implements GameTransport {
           handler(parsed.state);
         }
       })
+      .on('broadcast', { event: 'draw_offer' }, ({ payload }) => {
+        if (this.disposed || this.channel !== channel) return;
+        const data = payload as Record<string, unknown> | undefined;
+        if (!data || data.senderId === this.clientId) return;
+        if (data.side === 'w' || data.side === 'b') {
+          for (const handler of this.drawOfferHandlers) {
+            handler(data.side);
+          }
+        }
+      })
+      .on('broadcast', { event: 'draw_response' }, ({ payload }) => {
+        if (this.disposed || this.channel !== channel) return;
+        const data = payload as Record<string, unknown> | undefined;
+        if (!data || data.senderId === this.clientId) return;
+        if (typeof data.accepted === 'boolean') {
+          for (const handler of this.drawResponseHandlers) {
+            handler(data.accepted);
+          }
+        }
+      })
+      .on('broadcast', { event: 'rematch_offer' }, ({ payload }) => {
+        if (this.disposed || this.channel !== channel) return;
+        const data = payload as Record<string, unknown> | undefined;
+        if (!data || data.senderId === this.clientId) return;
+        if (data.side === 'w' || data.side === 'b') {
+          for (const handler of this.rematchOfferHandlers) {
+            handler(data.side);
+          }
+        }
+      })
+      .on('broadcast', { event: 'rematch_accept' }, ({ payload }) => {
+        if (this.disposed || this.channel !== channel) return;
+        const data = payload as Record<string, unknown> | undefined;
+        if (!data || data.senderId === this.clientId) return;
+        for (const handler of this.rematchAcceptHandlers) {
+          handler();
+        }
+      })
+      .on('broadcast', { event: 'timeout' }, ({ payload }) => {
+        if (this.disposed || this.channel !== channel) return;
+        const data = payload as Record<string, unknown> | undefined;
+        if (!data || data.senderId === this.clientId) return;
+        if (data.loser === 'w' || data.loser === 'b') {
+          for (const handler of this.timeoutHandlers) {
+            handler(data.loser);
+          }
+        }
+      })
+      .on('broadcast', { event: 'chat' }, ({ payload }) => {
+        if (this.disposed || this.channel !== channel) return;
+        const data = payload as Record<string, unknown> | undefined;
+        if (!data || data.senderId === this.clientId) return;
+        if (
+          typeof data.text === 'string' &&
+          typeof data.senderName === 'string' &&
+          (data.side === 'w' || data.side === 'b')
+        ) {
+          const msg: OnlineChatMessage = {
+            id:
+              typeof data.id === 'string'
+                ? data.id
+                : `chat_${Date.now().toString(36)}`,
+            senderName: data.senderName.slice(0, 32),
+            side: data.side,
+            text: data.text.slice(0, 240),
+            timestamp:
+              typeof data.timestamp === 'number' ? data.timestamp : Date.now(),
+          };
+          for (const handler of this.chatHandlers) {
+            handler(msg);
+          }
+        }
+      })
       .on('presence', { event: 'sync' }, () => {
         this.evaluatePresence(channel);
       })
@@ -748,6 +876,14 @@ export class SupabaseGameTransport implements GameTransport {
             .track({
               clientId: this.clientId,
               side: this.playerColor,
+              ...(this.playerProfile
+                ? {
+                    username: this.playerProfile.username,
+                    elo: this.playerProfile.elo,
+                    timeControlId: this.playerProfile.timeControlId,
+                    rated: this.playerProfile.rated,
+                  }
+                : {}),
             })
             .catch(() => {});
           this.evaluatePresence(channel);
@@ -884,6 +1020,99 @@ export class SupabaseGameTransport implements GameTransport {
     };
   }
 
+  getOpponentProfile(): OnlinePlayerPresence | null {
+    return this.opponentProfile;
+  }
+
+  onOpponentProfile(
+    handler: (profile: OnlinePlayerPresence | null) => void
+  ): () => void {
+    this.opponentProfileHandlers.add(handler);
+    handler(this.opponentProfile);
+    return () => {
+      this.opponentProfileHandlers.delete(handler);
+    };
+  }
+
+  async sendDrawOffer(): Promise<void> {
+    await this.sendBroadcast('draw_offer', { side: this.playerColor });
+  }
+
+  async sendDrawResponse(accepted: boolean): Promise<void> {
+    await this.sendBroadcast('draw_response', { accepted });
+  }
+
+  onDrawOffer(handler: (fromSide: PieceColor) => void): () => void {
+    this.drawOfferHandlers.add(handler);
+    return () => {
+      this.drawOfferHandlers.delete(handler);
+    };
+  }
+
+  onDrawResponse(handler: (accepted: boolean) => void): () => void {
+    this.drawResponseHandlers.add(handler);
+    return () => {
+      this.drawResponseHandlers.delete(handler);
+    };
+  }
+
+  async sendRematchOffer(): Promise<void> {
+    await this.sendBroadcast('rematch_offer', { side: this.playerColor });
+  }
+
+  async sendRematchAccept(): Promise<void> {
+    await this.sendBroadcast('rematch_accept', {});
+  }
+
+  onRematchOffer(handler: (fromSide: PieceColor) => void): () => void {
+    this.rematchOfferHandlers.add(handler);
+    return () => {
+      this.rematchOfferHandlers.delete(handler);
+    };
+  }
+
+  onRematchAccept(handler: () => void): () => void {
+    this.rematchAcceptHandlers.add(handler);
+    return () => {
+      this.rematchAcceptHandlers.delete(handler);
+    };
+  }
+
+  async sendTimeout(loser: PieceColor): Promise<void> {
+    await this.sendBroadcast('timeout', { loser });
+  }
+
+  onRemoteTimeout(handler: (loser: PieceColor) => void): () => void {
+    this.timeoutHandlers.add(handler);
+    return () => {
+      this.timeoutHandlers.delete(handler);
+    };
+  }
+
+  async sendChatMessage(
+    senderName: string,
+    text: string
+  ): Promise<OnlineChatMessage | null> {
+    const trimmed = text.trim().slice(0, 240);
+    if (!trimmed) return null;
+    const msg: OnlineChatMessage = {
+      id: `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      senderName: senderName.slice(0, 32),
+      side: this.playerColor,
+      text: trimmed,
+      timestamp: Date.now(),
+    };
+    await this.sendBroadcast('chat', { ...msg });
+    return msg;
+  }
+
+  onChatMessage(handler: (msg: OnlineChatMessage) => void): () => void {
+    this.chatHandlers.add(handler);
+    return () => {
+      this.chatHandlers.delete(handler);
+    };
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -896,6 +1125,13 @@ export class SupabaseGameTransport implements GameTransport {
     this.statusHandlers.clear();
     this.syncRequestHandlers.clear();
     this.syncStateHandlers.clear();
+    this.opponentProfileHandlers.clear();
+    this.drawOfferHandlers.clear();
+    this.drawResponseHandlers.clear();
+    this.rematchOfferHandlers.clear();
+    this.rematchAcceptHandlers.clear();
+    this.timeoutHandlers.clear();
+    this.chatHandlers.clear();
     const activeChannel = this.channel;
     this.channel = null;
     if (activeChannel) {

@@ -1,6 +1,8 @@
 import { Chess, type Square } from 'chess.js';
 import type {
   BoardPiece,
+  GameEndReason,
+  GameMetadata,
   GameResult,
   MaterialSummary,
   MoveAttempt,
@@ -129,11 +131,40 @@ export function applyMove(
   }
 }
 
+export interface GameEndOverride {
+  winner: PieceColor | 'draw';
+  reason: 'timeout' | 'draw_agreement' | 'resignation';
+  message?: string;
+}
+
 export function evaluateGameResult(
   fen: string,
   resignedBy?: PieceColor | null,
-  historyFens?: string[]
+  historyFens?: string[],
+  overrideEnd?: GameEndOverride | null
 ): GameResult {
+  if (overrideEnd) {
+    const defaultMessage =
+      overrideEnd.reason === 'draw_agreement'
+        ? 'Beraberlik — Karşılıklı anlaşma'
+        : overrideEnd.reason === 'timeout'
+          ? overrideEnd.winner === 'w'
+            ? 'Süre Bitti — Beyaz kazandı'
+            : overrideEnd.winner === 'b'
+              ? 'Süre Bitti — Siyah kazandı'
+              : 'Beraberlik — Süre bitti'
+          : overrideEnd.winner === 'w'
+            ? 'Siyah pes etti — Beyaz kazandı'
+            : 'Beyaz pes etti — Siyah kazandı';
+
+    return {
+      status: 'finished',
+      winner: overrideEnd.winner,
+      reason: overrideEnd.reason,
+      message: overrideEnd.message ?? defaultMessage,
+    };
+  }
+
   if (resignedBy) {
     const winner: PieceColor = resignedBy === 'w' ? 'b' : 'w';
     return {
@@ -351,4 +382,242 @@ export function pgnToRecordedMoves(pgn: string): RecordedMove[] | null {
     return null;
   }
 }
+
+export function isValidFen(fen: string): boolean {
+  const trimmed = fen.trim();
+  if (!trimmed) return false;
+  try {
+    new Chess(trimmed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface ParsedPgnGame {
+  startFen: string;
+  moves: RecordedMove[];
+  headers: Record<string, string>;
+  metadata: GameMetadata;
+  headerOverrideEnd: GameEndOverride | null;
+}
+
+function extractPgnHeaders(rawPgn: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const headerRegex = /^\s*\[\s*([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"\s*\]\s*$/gm;
+  let match: RegExpExecArray | null;
+  while ((match = headerRegex.exec(rawPgn)) !== null) {
+    const key = match[1];
+    const value = match[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+    headers[key] = value;
+  }
+  return headers;
+}
+
+function parseOptionalElo(raw?: string): number | undefined {
+  if (!raw) return undefined;
+  const n = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(n) || n <= 0 || n > 4000) return undefined;
+  return n;
+}
+
+function extractOpeningFromEcoUrl(ecoUrl?: string): string | undefined {
+  if (!ecoUrl) return undefined;
+  const match = ecoUrl.match(/\/openings\/([^/?#]+)/i);
+  if (!match) return undefined;
+  return decodeURIComponent(match[1])
+    .replace(/-/g, ' ')
+    .replace(/\b\d+\.\.\.?\s*.*$/, '')
+    .trim();
+}
+
+function inferOverrideFromHeaders(
+  headers: Record<string, string>,
+  finalFen: string,
+  historyFens: string[]
+): GameEndOverride | null {
+  // Eğer konum zaten tahta kurallarıyla (mat/pat/beraberlik) bitmişse override gerekmez
+  const natural = evaluateGameResult(finalFen, null, historyFens);
+  if (natural.status === 'finished') return null;
+
+  const result = headers.Result?.trim();
+  const termination = headers.Termination?.toLowerCase() ?? '';
+
+  if (result === '1-0' || result === '0-1') {
+    const winner: PieceColor = result === '1-0' ? 'w' : 'b';
+    const isTimeout =
+      termination.includes('time') || termination.includes('süre');
+    const reason: 'timeout' | 'resignation' = isTimeout
+      ? 'timeout'
+      : 'resignation';
+    const winnerLabel = winner === 'w' ? 'Beyaz' : 'Siyah';
+    const message = isTimeout
+      ? `Süre Bitti — ${winnerLabel} kazandı`
+      : `${winner === 'w' ? 'Siyah' : 'Beyaz'} pes etti — ${winnerLabel} kazandı`;
+    return { winner, reason, message };
+  }
+
+  if (result === '1/2-1/2') {
+    return {
+      winner: 'draw',
+      reason: 'draw_agreement',
+      message: 'Beraberlik — Karşılıklı anlaşma',
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Standart ve Chess.com biçimli PGN metnini (başlıklar, saat yorumları, özel FEN dahil)
+ * doğrulayarak RecordedMove dizisine ve oyun üst verisine dönüştürür.
+ */
+export function parsePgnGame(
+  rawPgn: string,
+  source: GameMetadata['source'] = 'pgn'
+): ParsedPgnGame | null {
+  const cleaned = rawPgn.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return null;
+
+  const headers = extractPgnHeaders(cleaned);
+  const customFen =
+    headers.FEN && isValidFen(headers.FEN) ? headers.FEN.trim() : START_FEN;
+
+  try {
+    const parser = new Chess();
+    parser.loadPgn(cleaned);
+    const verboseHistory = parser.history({ verbose: true });
+
+    const recorded: RecordedMove[] = [];
+    let fen = customFen;
+
+    for (let i = 0; i < verboseHistory.length; i++) {
+      const h = verboseHistory[i];
+      const next = applyMove(
+        fen,
+        {
+          from: h.from,
+          to: h.to,
+          promotion: h.promotion as PromotionPiece | undefined,
+        },
+        i + 1
+      );
+      if (!next) return null;
+      recorded.push(next);
+      fen = next.fenAfter;
+    }
+
+    const historyFens = [customFen, ...recorded.map((m) => m.fenAfter)];
+    const openingName =
+      headers.Opening?.trim() || extractOpeningFromEcoUrl(headers.ECOUrl);
+
+    const metadata: GameMetadata = {
+      whiteName:
+        headers.White && headers.White !== '?' ? headers.White.trim() : undefined,
+      blackName:
+        headers.Black && headers.Black !== '?' ? headers.Black.trim() : undefined,
+      whiteElo: parseOptionalElo(headers.WhiteElo),
+      blackElo: parseOptionalElo(headers.BlackElo),
+      whiteTitle: headers.WhiteTitle?.trim() || undefined,
+      blackTitle: headers.BlackTitle?.trim() || undefined,
+      event:
+        headers.Event && headers.Event !== '?' ? headers.Event.trim() : undefined,
+      date:
+        headers.Date && headers.Date !== '????.??.??'
+          ? headers.Date.trim()
+          : undefined,
+      eco: headers.ECO?.trim() || undefined,
+      opening: openingName || undefined,
+      timeControl: headers.TimeControl?.trim() || undefined,
+      resultHeader: headers.Result?.trim() || undefined,
+      source,
+    };
+
+    const headerOverrideEnd =
+      recorded.length > 0
+        ? inferOverrideFromHeaders(headers, fen, historyFens)
+        : null;
+
+    return {
+      startFen: customFen,
+      moves: recorded,
+      headers,
+      metadata,
+      headerOverrideEnd,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function exportGameToPgn(
+  moves: RecordedMove[],
+  metadata?: GameMetadata,
+  gameResult?: GameResult,
+  startFen: string = START_FEN
+): string {
+  const chess = new Chess(startFen);
+  for (const m of moves) {
+    chess.move({
+      from: m.from,
+      to: m.to,
+      promotion: m.promotion,
+    });
+  }
+
+  const now = new Date();
+  const today = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+
+  const resultTag =
+    gameResult?.status === 'finished'
+      ? gameResult.winner === 'w'
+        ? '1-0'
+        : gameResult.winner === 'b'
+          ? '0-1'
+          : '1/2-1/2'
+      : metadata?.resultHeader || '*';
+
+  const headerLines: string[] = [
+    `[Event "${metadata?.event || 'Satranç Oyunu'}"]`,
+    `[Site "Satranç & Game Review"]`,
+    `[Date "${metadata?.date || today}"]`,
+    `[White "${metadata?.whiteName || 'Beyaz'}"]`,
+    `[Black "${metadata?.blackName || 'Siyah'}"]`,
+    `[Result "${resultTag}"]`,
+  ];
+
+  if (metadata?.whiteElo) {
+    headerLines.push(`[WhiteElo "${metadata.whiteElo}"]`);
+  }
+  if (metadata?.blackElo) {
+    headerLines.push(`[BlackElo "${metadata.blackElo}"]`);
+  }
+  if (metadata?.eco) {
+    headerLines.push(`[ECO "${metadata.eco}"]`);
+  }
+  if (metadata?.opening) {
+    headerLines.push(`[Opening "${metadata.opening}"]`);
+  }
+  if (metadata?.timeControl) {
+    headerLines.push(`[TimeControl "${metadata.timeControl}"]`);
+  }
+  if (startFen !== START_FEN) {
+    headerLines.push(`[SetUp "1"]`);
+    headerLines.push(`[FEN "${startFen}"]`);
+  }
+
+  // chess.pgn() hamle metnini çıkar (varsa otomatik başlıkları ve sondaki sonuç belirtecini temizle)
+  const rawBody = chess
+    .pgn()
+    .replace(/^(\[[^\]]*\]\s*\n?)+/g, '')
+    .replace(/\s*(1-0|0-1|1\/2-1\/2|\*)\s*$/, '')
+    .trim();
+
+  const moveText = rawBody ? `${rawBody} ${resultTag}` : resultTag;
+
+  return `${headerLines.join('\n')}\n\n${moveText}`;
+}
+
+export type { GameEndReason };
+
 

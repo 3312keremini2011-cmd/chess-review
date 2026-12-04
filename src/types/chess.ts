@@ -38,6 +38,8 @@ export type GameEndReason =
   | 'threefold_repetition'
   | 'fifty_move_rule'
   | 'draw'
+  | 'draw_agreement'
+  | 'timeout'
   | 'resignation';
 
 export type GameResult =
@@ -54,4 +56,44 @@ export interface MaterialSummary {
   capturedByBlack: PieceType[];
   /** Pozitifse Beyaz önde, negatifse Siyah önde */
   whiteAdvantage: number;
+}
+
+export type TimeCategory = 'bullet' | 'blitz' | 'rapid' | 'classical';
+
+export type TimeControlId =
+  | 'unlimited'
+  | '1+0'
+  | '2+1'
+  | '3+0'
+  | '3+2'
+  | '5+0'
+  | '10+0'
+  | '15+10';
+
+export interface TimeControlConfig {
+  id: TimeControlId;
+  label: string;
+  /** Saniye cinsinden başlangıç süresi (0 = süresiz) */
+  baseSeconds: number;
+  /** Her hamle sonrası eklenen saniye */
+  incrementSeconds: number;
+  category: TimeCategory;
+}
+
+export type BoardThemeId = 'classic' | 'wood' | 'ocean' | 'tournament';
+
+export interface GameMetadata {
+  whiteName?: string;
+  blackName?: string;
+  whiteElo?: number;
+  blackElo?: number;
+  whiteTitle?: string;
+  blackTitle?: string;
+  event?: string;
+  date?: string;
+  eco?: string;
+  opening?: string;
+  timeControl?: string;
+  resultHeader?: string;
+  source?: 'local' | 'bot' | 'online' | 'pgn' | 'chesscom';
 }
