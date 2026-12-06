@@ -1,12 +1,15 @@
 import type { GameReviewResult, ReviewedMove } from '../types/review';
 import { BADGE_META, BADGE_ORDER } from '../engine/badges';
 import { formatEvalLabel } from '../engine/classification';
+import { BadgeIcon, DiamondSparkIcon, ReviewIcon } from './Icons';
 
 interface ReviewSummaryProps {
   review: GameReviewResult;
   activeReviewedMove: ReviewedMove | null;
   activePly?: number;
   coachComment?: string | null;
+  activeTab: 'moves' | 'badges';
+  onSelectTab: (tab: 'moves' | 'badges') => void;
   onSelectPly?: (ply: number) => void;
 }
 
@@ -25,8 +28,8 @@ function EvalAdvantageGraph({
   ];
   if (points.length < 2) return null;
 
-  const w = 310;
-  const h = 58;
+  const w = 320;
+  const h = 50;
   const denom = Math.max(1, points.length - 1);
 
   const coords = points.map((winPct, idx) => {
@@ -37,7 +40,9 @@ function EvalAdvantageGraph({
   });
 
   const lineD = coords
-    .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+    .map(
+      (c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`
+    )
     .join(' ');
   const whiteAreaD = `${lineD} L ${w} ${h} L 0 ${h} Z`;
   const activeCoord = coords[Math.min(activePly, coords.length - 1)];
@@ -60,14 +65,14 @@ function EvalAdvantageGraph({
           onSelectPly(ply);
         }}
       >
-        <rect x="0" y="0" width={w} height={h} fill="#26292f" />
-        <path d={whiteAreaD} fill="#d7dae0" fillOpacity="0.86" />
+        <rect x="0" y="0" width={w} height={h} fill="var(--eval-black)" />
+        <path d={whiteAreaD} fill="var(--eval-white)" fillOpacity="0.9" />
         <line
           x1="0"
           y1={h / 2}
           x2={w}
           y2={h / 2}
-          stroke="rgba(152, 160, 173, 0.45)"
+          stroke="var(--border-strong)"
           strokeDasharray="3 3"
           strokeWidth="1"
         />
@@ -75,7 +80,7 @@ function EvalAdvantageGraph({
           d={lineD}
           fill="none"
           stroke="var(--accent)"
-          strokeWidth="1.5"
+          strokeWidth="1.6"
         />
         {activeCoord && (
           <>
@@ -85,16 +90,16 @@ function EvalAdvantageGraph({
               x2={activeCoord.x}
               y2={h}
               stroke="var(--accent)"
-              strokeWidth="1.2"
-              strokeOpacity="0.8"
+              strokeWidth="1.3"
+              strokeOpacity="0.85"
             />
             <circle
               cx={activeCoord.x}
               cy={activeCoord.y}
               r="3.2"
               fill="var(--accent)"
-              stroke="#141619"
-              strokeWidth="1"
+              stroke="var(--bg-panel)"
+              strokeWidth="1.2"
             />
           </>
         )}
@@ -103,46 +108,13 @@ function EvalAdvantageGraph({
   );
 }
 
-export function ReviewSummary({
+export function ReviewBadgeBreakdown({
   review,
-  activeReviewedMove,
-  activePly = 0,
-  coachComment,
-  onSelectPly,
-}: ReviewSummaryProps) {
-  const activeBadge = activeReviewedMove
-    ? BADGE_META[activeReviewedMove.classification]
-    : null;
-
-  const showBestMoveSuggestion =
-    activeReviewedMove &&
-    activeReviewedMove.bestMoveUci &&
-    activeReviewedMove.bestMoveUci !== activeReviewedMove.move.uci &&
-    activeReviewedMove.classification !== 'book';
-
+}: {
+  review: GameReviewResult;
+}) {
   return (
-    <div className="review-summary">
-      <div className="accuracy-grid">
-        <div className="accuracy-card">
-          <span className="accuracy-label">Beyaz Doğruluk</span>
-          <span className="accuracy-value">
-            %{review.white.accuracy.toFixed(1)}
-          </span>
-        </div>
-        <div className="accuracy-card">
-          <span className="accuracy-label">Siyah Doğruluk</span>
-          <span className="accuracy-value">
-            %{review.black.accuracy.toFixed(1)}
-          </span>
-        </div>
-      </div>
-
-      <EvalAdvantageGraph
-        review={review}
-        activePly={activePly}
-        onSelectPly={onSelectPly}
-      />
-
+    <div className="badge-table-scroll">
       <table className="badge-table" aria-label="Rozet dağılımı">
         <thead>
           <tr>
@@ -157,7 +129,10 @@ export function ReviewSummary({
             const wCount = review.white.counts[cls];
             const bCount = review.black.counts[cls];
             return (
-              <tr key={cls}>
+              <tr
+                key={cls}
+                className={cls === 'brilliant' && (wCount > 0 || bCount > 0) ? 'row-brilliant' : undefined}
+              >
                 <td>
                   <span className="badge-name-cell">
                     <span
@@ -167,57 +142,176 @@ export function ReviewSummary({
                         color: meta.color,
                       }}
                     >
-                      {meta.symbol}
+                      <BadgeIcon classification={cls} size={11} />
                     </span>
                     <span>{meta.shortLabel}</span>
                   </span>
                 </td>
-                <td>{wCount}</td>
-                <td>{bCount}</td>
+                <td className="mono">{wCount}</td>
+                <td className="mono">{bCount}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
 
-      {activeReviewedMove && activeBadge && (
-        <div className="active-move-detail">
-          <div className="active-move-top">
-            <span className="badge-name-cell">
-              <span
-                className="badge-chip"
-                style={{
-                  backgroundColor: activeBadge.bgColor,
-                  color: activeBadge.color,
-                }}
-              >
-                {activeBadge.symbol}
+export function ReviewSummary({
+  review,
+  activeReviewedMove,
+  activePly = 0,
+  coachComment,
+  activeTab,
+  onSelectTab,
+  onSelectPly,
+}: ReviewSummaryProps) {
+  const activeBadge = activeReviewedMove
+    ? BADGE_META[activeReviewedMove.classification]
+    : null;
+
+  const isBrilliant = activeReviewedMove?.classification === 'brilliant';
+
+  const showBestMoveSuggestion =
+    activeReviewedMove &&
+    activeReviewedMove.bestMoveUci &&
+    activeReviewedMove.bestMoveUci !== activeReviewedMove.move.uci &&
+    activeReviewedMove.classification !== 'book';
+
+  const totalBrilliants =
+    review.white.counts.brilliant + review.black.counts.brilliant;
+
+  return (
+    <div className="review-summary">
+      {/* Sabit yükseklikli Koç / Hamle Değerlendirme Kartı (sıfır sayfa kayması) */}
+      <div
+        key={isBrilliant ? `br-card-${activeReviewedMove.ply}` : 'std-card'}
+        className={`active-move-detail${isBrilliant ? ' is-brilliant' : ''}`}
+      >
+        {activeReviewedMove && activeBadge ? (
+          <>
+            <div className="active-move-top">
+              <span className="badge-name-cell">
+                <span
+                  className={`badge-chip${isBrilliant ? ' badge-chip--brilliant' : ''}`}
+                  style={{
+                    backgroundColor: activeBadge.bgColor,
+                    color: activeBadge.color,
+                  }}
+                >
+                  <BadgeIcon
+                    classification={activeBadge.id}
+                    size={isBrilliant ? 13 : 11}
+                  />
+                </span>
+                <strong className="mono">
+                  {activeReviewedMove.move.moveNumber}.
+                  {activeReviewedMove.move.color === 'b' ? '.. ' : ' '}
+                  {activeReviewedMove.move.san}
+                </strong>
+                {isBrilliant ? (
+                  <span className="brilliant-callout-pill">
+                    <DiamondSparkIcon size={9} />
+                    <span>Parlak Hamle</span>
+                  </span>
+                ) : (
+                  <span className="active-badge-label">
+                    {activeBadge.shortLabel}
+                  </span>
+                )}
               </span>
-              <strong>
-                {activeReviewedMove.move.moveNumber}.
-                {activeReviewedMove.move.color === 'b' ? '.. ' : ' '}
-                {activeReviewedMove.move.san}
-              </strong>
-              <span>— {activeBadge.label}</span>
-            </span>
-            <span className="active-move-best">
-              {formatEvalLabel(activeReviewedMove.evalAfter.score)}
-            </span>
-          </div>
-
-          {showBestMoveSuggestion && (
-            <div className="active-move-best">
-              Önerilen en iyi hamle:{' '}
-              <strong>
-                {activeReviewedMove.bestMoveSan ??
-                  activeReviewedMove.bestMoveUci}
-              </strong>
+              <span className="active-move-eval">
+                {formatEvalLabel(activeReviewedMove.evalAfter.score)}
+              </span>
             </div>
-          )}
 
-          {coachComment && <div className="coach-comment">{coachComment}</div>}
+            <div className="coach-comment-scroll">
+              {coachComment ? (
+                <p className="coach-comment">{coachComment}</p>
+              ) : (
+                <p className="coach-comment muted">{activeBadge.label}</p>
+              )}
+              {showBestMoveSuggestion && (
+                <div className="active-move-best">
+                  En iyi hamle:{' '}
+                  <strong>
+                    {activeReviewedMove.bestMoveSan ??
+                      activeReviewedMove.bestMoveUci}
+                  </strong>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="active-move-placeholder">
+            <span className="active-move-placeholder-icon">
+              <ReviewIcon size={16} />
+            </span>
+            <div>
+              <strong>Game Review Hazır</strong>
+              <p>
+                Hamleleri incelemek için ileri okunu kullanın veya listeden bir
+                hamle seçin.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Doğruluk Kartları */}
+      <div className="accuracy-grid">
+        <div className="accuracy-card accuracy-white">
+          <span className="accuracy-label">Beyaz Doğruluk</span>
+          <span className="accuracy-value">
+            %{review.white.accuracy.toFixed(1)}
+          </span>
         </div>
-      )}
+        <div className="accuracy-card accuracy-black">
+          <span className="accuracy-label">Siyah Doğruluk</span>
+          <span className="accuracy-value">
+            %{review.black.accuracy.toFixed(1)}
+          </span>
+        </div>
+      </div>
+
+      {/* Tıklanabilir Avantaj Grafiği */}
+      <EvalAdvantageGraph
+        review={review}
+        activePly={activePly}
+        onSelectPly={onSelectPly}
+      />
+
+      {/* İnceleme Alt Sekmeleri (Hamleler / Rozet Dağılımı) */}
+      <div
+        className="review-subtabs"
+        role="tablist"
+        aria-label="Analiz görünümü"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'moves'}
+          className={`review-subtab-btn${activeTab === 'moves' ? ' active' : ''}`}
+          onClick={() => onSelectTab('moves')}
+        >
+          Hamleler
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'badges'}
+          className={`review-subtab-btn${activeTab === 'badges' ? ' active' : ''}`}
+          onClick={() => onSelectTab('badges')}
+        >
+          <span>Rozetler</span>
+          {totalBrilliants > 0 && (
+            <span className="subtab-brilliant-dot" title="Parlak hamle bulundu">
+              !!
+            </span>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

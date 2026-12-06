@@ -35,6 +35,14 @@ import {
 } from './core/chessRules';
 import { DEFAULT_ELO, getTimeControlConfig } from './core/eloRating';
 import { useChessGame, type BotGameConfig } from './core/useChessGame';
+import { useColorScheme } from './core/useColorScheme';
+import {
+  FirstMoveIcon,
+  FlipIcon,
+  LastMoveIcon,
+  NextMoveIcon,
+  PrevMoveIcon,
+} from './components/Icons';
 import {
   resolveBotPlayerColor,
   type BotElo,
@@ -158,6 +166,11 @@ export function App() {
   // Kullanıcı, görünüm ve modal durumları
   const [user, setUser] = useState<UserProfile | null>(() => getCurrentUser());
   const [activeView, setActiveView] = useState<'play' | 'puzzles'>('play');
+  const {
+    preference: colorScheme,
+    systemScheme,
+    setPreference: setColorScheme,
+  } = useColorScheme();
   const [boardTheme, setBoardTheme] = useState<BoardThemeId>(() =>
     loadBoardTheme()
   );
@@ -1067,7 +1080,7 @@ export function App() {
       setPuzzleHintArrow({
         from: parsed.from,
         to: parsed.to,
-        color: 'rgba(92, 156, 230, 0.9)',
+        color: 'rgba(240, 164, 32, 0.92)',
       });
     }
   }, [currentPuzzle, puzzleStep]);
@@ -1213,6 +1226,8 @@ export function App() {
         user={user}
         activeRatingCategory={tcConfig.category}
         boardTheme={boardTheme}
+        colorScheme={colorScheme}
+        systemScheme={systemScheme}
         showCoordinates={showCoordinates}
         soundEnabled={soundEnabled}
         onSelectView={(v) => {
@@ -1226,6 +1241,7 @@ export function App() {
         }}
         onOpenAccount={() => setAccountModalOpen(true)}
         onChangeBoardTheme={handleChangeBoardTheme}
+        onChangeColorScheme={setColorScheme}
         onToggleCoordinates={handleToggleCoordinates}
         onToggleSound={handleToggleSound}
         onFlipBoard={() => setBoardFlipped((v) => !v)}
@@ -1300,6 +1316,73 @@ export function App() {
                     : Math.max(0, -game.material.whiteAdvantage)
                 }
               />
+
+              {/* Mobil / Tablet Ergonomik Hamle Gezinme Çubuğu — tahtanın hemen altında */}
+              <div
+                className="mobile-move-dock"
+                role="group"
+                aria-label="Hızlı hamle gezinme"
+              >
+                <button
+                  type="button"
+                  className="btn btn-nav mobile-nav-btn"
+                  onClick={() => game.setViewPly(0)}
+                  disabled={game.moves.length === 0 || game.viewPly <= 0}
+                  aria-label="İlk konuma git"
+                  title="Başlangıç"
+                >
+                  <FirstMoveIcon size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-nav mobile-nav-btn mobile-nav-step"
+                  onClick={() => game.setViewPly(Math.max(0, game.viewPly - 1))}
+                  disabled={game.moves.length === 0 || game.viewPly <= 0}
+                  aria-label="Önceki hamle"
+                  title="Önceki hamle"
+                >
+                  <PrevMoveIcon size={19} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-nav mobile-nav-btn mobile-nav-step"
+                  onClick={() =>
+                    game.setViewPly(
+                      Math.min(game.moves.length, game.viewPly + 1)
+                    )
+                  }
+                  disabled={
+                    game.moves.length === 0 ||
+                    game.viewPly >= game.moves.length
+                  }
+                  aria-label="Sonraki hamle"
+                  title="Sonraki hamle"
+                >
+                  <NextMoveIcon size={19} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-nav mobile-nav-btn"
+                  onClick={() => game.setViewPly(game.moves.length)}
+                  disabled={
+                    game.moves.length === 0 ||
+                    game.viewPly >= game.moves.length
+                  }
+                  aria-label="Son hamleye git"
+                  title="Son hamle"
+                >
+                  <LastMoveIcon size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-nav mobile-nav-btn"
+                  onClick={() => setBoardFlipped((v) => !v)}
+                  aria-label="Tahtayı çevir"
+                  title="Tahtayı çevir"
+                >
+                  <FlipIcon size={16} />
+                </button>
+              </div>
             </>
           ) : (
             <>

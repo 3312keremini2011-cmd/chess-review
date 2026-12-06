@@ -173,6 +173,7 @@ export function useChessGame(
     return {
       square: activeReviewedMove.move.to,
       badge: BADGE_META[activeReviewedMove.classification],
+      ply: activeReviewedMove.ply,
     };
   }, [activeReviewedMove]);
 

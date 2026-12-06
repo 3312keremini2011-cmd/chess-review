@@ -12,6 +12,7 @@ import {
   type UserProfile,
 } from '../services/userStore';
 import { ModalDialog } from './ModalDialog';
+import { SideSwatchIcon } from './Icons';
 
 interface AccountModalProps {
   open: boolean;
@@ -76,7 +77,7 @@ function RatingSparkline({
         role="img"
         aria-label="ELO gelişim grafiği"
       >
-        <path d={areaD} fill="rgba(92, 156, 230, 0.14)" />
+        <path d={areaD} fill="var(--accent-soft)" />
         <path
           d={pathD}
           fill="none"
@@ -572,8 +573,9 @@ export function AccountModal({
                   />
                   <div className="cc-game-info">
                     <div className="cc-game-players">
-                      <span className="is-me">
-                        {g.playerColor === 'w' ? '⬜' : '⬛'} {user.displayName}
+                      <span className="cc-player-inline is-me">
+                        <SideSwatchIcon color={g.playerColor} size={12} />
+                        <span>{user.displayName}</span>
                       </span>
                       <span className="muted">vs</span>
                       <span>

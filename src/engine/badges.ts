@@ -14,7 +14,7 @@ export const BADGE_ORDER: MoveClassification[] = [
 export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
   book: {
     id: 'book',
-    symbol: '📖',
+    symbol: 'B',
     label: 'Teori (Book)',
     shortLabel: 'Teori',
     color: '#ffffff',
@@ -26,7 +26,7 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Parlak Hamle (Brilliant)',
     shortLabel: 'Parlak',
     color: '#ffffff',
-    bgColor: '#22bfa0',
+    bgColor: '#1bada6',
   },
   great: {
     id: 'great',
@@ -34,7 +34,7 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Harika Hamle (Great)',
     shortLabel: 'Harika',
     color: '#ffffff',
-    bgColor: '#5591c9',
+    bgColor: '#4c8ed6',
   },
   best: {
     id: 'best',
@@ -42,23 +42,23 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'En İyi Hamle (Best)',
     shortLabel: 'En İyi',
     color: '#ffffff',
-    bgColor: '#7eb249',
+    bgColor: '#81b64c',
   },
   good: {
     id: 'good',
-    symbol: '✅',
+    symbol: '✓',
     label: 'Mükemmel / İyi',
     shortLabel: 'İyi',
     color: '#ffffff',
-    bgColor: '#6f9552',
+    bgColor: '#729e53',
   },
   inaccuracy: {
     id: 'inaccuracy',
     symbol: '?!',
     label: 'Şüpheli Hamle (Inaccuracy)',
     shortLabel: 'Şüpheli',
-    color: '#141619',
-    bgColor: '#d9b036',
+    color: '#1b160e',
+    bgColor: '#e5b93c',
   },
   mistake: {
     id: 'mistake',
@@ -66,7 +66,7 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Hata (Mistake)',
     shortLabel: 'Hata',
     color: '#ffffff',
-    bgColor: '#df842c',
+    bgColor: '#e0822a',
   },
   blunder: {
     id: 'blunder',

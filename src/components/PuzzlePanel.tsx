@@ -1,4 +1,5 @@
 import type { ChessPuzzle } from '../data/puzzles';
+import { HintIcon, NextMoveIcon, PrevMoveIcon, UndoIcon } from './Icons';
 
 export type PuzzleStatus = 'solving' | 'wrong' | 'solved';
 
@@ -84,36 +85,45 @@ export function PuzzlePanel({
           <div className="puzzle-theme-line">Tema: {puzzle.theme}</div>
         </div>
 
-        {status === 'solved' && (
-          <div className="puzzle-feedback solved" role="status">
-            Tebrikler! Bulmacayı doğru çözdünüz.
-          </div>
-        )}
-        {status === 'wrong' && (
-          <div className="puzzle-feedback wrong" role="alert">
-            Yanlış hamle — tekrar deneyin veya ipucu alın.
-          </div>
-        )}
-        {showHintText && status !== 'solved' && (
-          <div className="puzzle-feedback hint" role="status">
-            İpucu: {puzzle.hintText}
-          </div>
-        )}
+        {/* Sabit alan rezervasyonu: geri bildirim gelince alt butonlar kaymaz */}
+        <div className="puzzle-feedback-slot">
+          {status === 'solved' && (
+            <div className="puzzle-feedback solved" role="status">
+              Tebrikler! Bulmacayı doğru çözdünüz.
+            </div>
+          )}
+          {status === 'wrong' && (
+            <div className="puzzle-feedback wrong" role="alert">
+              Yanlış hamle — tekrar deneyin veya ipucu alın.
+            </div>
+          )}
+          {showHintText && status !== 'solved' && (
+            <div className="puzzle-feedback hint" role="status">
+              İpucu: {puzzle.hintText}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="controls-bar">
         {status === 'solved' ? (
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-with-icon"
             onClick={onNextPuzzle}
           >
-            Sonraki Bulmaca →
+            <span>Sonraki Bulmaca</span>
+            <NextMoveIcon size={15} />
           </button>
         ) : (
           <div className="controls-row">
-            <button type="button" className="btn" onClick={onRequestHint}>
-              İpucu
+            <button
+              type="button"
+              className="btn btn-with-icon"
+              onClick={onRequestHint}
+            >
+              <HintIcon size={14} />
+              <span>İpucu</span>
             </button>
             <button type="button" className="btn" onClick={onShowSolution}>
               Çözümü Göster
@@ -122,11 +132,21 @@ export function PuzzlePanel({
         )}
 
         <div className="controls-row">
-          <button type="button" className="btn" onClick={onPrevPuzzle}>
-            ← Önceki
+          <button
+            type="button"
+            className="btn btn-with-icon"
+            onClick={onPrevPuzzle}
+          >
+            <PrevMoveIcon size={15} />
+            <span>Önceki</span>
           </button>
-          <button type="button" className="btn" onClick={onRetry}>
-            Sıfırla
+          <button
+            type="button"
+            className="btn btn-with-icon"
+            onClick={onRetry}
+          >
+            <UndoIcon size={14} />
+            <span>Sıfırla</span>
           </button>
         </div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { PieceColor, PromotionPiece } from '../types/chess';
+import { closeDialogSmoothly } from '../core/dialogTransition';
 import { PieceIcon } from './PieceIcon';
 
 interface PromotionDialogProps {
@@ -29,9 +30,10 @@ export function PromotionDialog({
     if (!dialog) return;
 
     if (open && !dialog.open) {
+      dialog.removeAttribute('data-closing');
       dialog.showModal();
     } else if (!open && dialog.open) {
-      dialog.close();
+      void closeDialogSmoothly(dialog);
     }
   }, [open]);
 

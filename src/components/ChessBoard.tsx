@@ -9,6 +9,7 @@ import {
   getTurn,
 } from '../core/chessRules';
 import { PieceIcon } from './PieceIcon';
+import { BadgeIcon, DiamondSparkIcon } from './Icons';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
@@ -27,6 +28,7 @@ export interface BoardArrow {
 export interface SquareBadgeOverlay {
   square: Square;
   badge: BadgeMeta;
+  ply?: number;
 }
 
 export interface PieceSlideTransition {
@@ -586,6 +588,8 @@ export function ChessBoard({
               dragState?.moved && dragState.from === square
             );
             const showBadge = moveBadge?.square === square;
+            const isBrilliantSquare =
+              showBadge && moveBadge?.badge.id === 'brilliant';
             const canMovePiece = canInteractWithPiece(piece);
 
             const classes = [
@@ -595,6 +599,7 @@ export function ChessBoard({
               isSelected ? 'selected' : '',
               isInCheck ? 'in-check' : '',
               isMarked ? 'right-marked' : '',
+              isBrilliantSquare ? 'brilliant-square' : '',
             ]
               .filter(Boolean)
               .join(' ');
@@ -615,6 +620,28 @@ export function ChessBoard({
                 {showCoordinates && visualRow === 7 && (
                   <span className="square-coord-file" aria-hidden="true">
                     {file}
+                  </span>
+                )}
+
+                {isBrilliantSquare && (
+                  <span
+                    key={`br-fx-${square}-${moveBadge.ply ?? fen}`}
+                    className="brilliant-fx-layer"
+                    aria-hidden="true"
+                  >
+                    <span className="brilliant-ripple" />
+                    <span className="brilliant-spark brilliant-spark-1">
+                      <DiamondSparkIcon size={10} />
+                    </span>
+                    <span className="brilliant-spark brilliant-spark-2">
+                      <DiamondSparkIcon size={8} />
+                    </span>
+                    <span className="brilliant-spark brilliant-spark-3">
+                      <DiamondSparkIcon size={9} />
+                    </span>
+                    <span className="brilliant-spark brilliant-spark-4">
+                      <DiamondSparkIcon size={7} />
+                    </span>
                   </span>
                 )}
 
@@ -650,14 +677,21 @@ export function ChessBoard({
 
                 {showBadge && moveBadge && (
                   <span
-                    className="square-badge"
+                    key={`badge-${square}-${moveBadge.ply ?? moveBadge.badge.id}`}
+                    className={`square-badge${
+                      isBrilliantSquare ? ' is-brilliant' : ''
+                    }`}
                     style={{
                       backgroundColor: moveBadge.badge.bgColor,
                       color: moveBadge.badge.color,
                     }}
                     title={moveBadge.badge.label}
+                    aria-label={moveBadge.badge.label}
                   >
-                    {moveBadge.badge.symbol}
+                    <BadgeIcon
+                      classification={moveBadge.badge.id}
+                      size={isBrilliantSquare ? 14 : 12}
+                    />
                   </span>
                 )}
               </div>

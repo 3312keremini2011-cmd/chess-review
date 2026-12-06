@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { closeDialogSmoothly } from '../core/dialogTransition';
+import { CloseIcon } from './Icons';
 
 interface ModalDialogProps {
   open: boolean;
@@ -12,7 +14,7 @@ interface ModalDialogProps {
  * Modern Web Guidance uyumlu yerel <dialog> bileşeni:
  * - showModal() ile üst katman, odak yönetimi ve Esc desteği
  * - closedby="any" + Safari için pointerdown/pointerup dış tıklama yedeği
- * - Modal başlığı için h1 + aria-labelledby
+ * - @starting-style + transition-behavior: allow-discrete + Firefox/Safari çıkış yedeği
  */
 export function ModalDialog({
   open,
@@ -31,11 +33,28 @@ export function ModalDialog({
     if (!dialog) return;
 
     if (open && !dialog.open) {
+      dialog.removeAttribute('data-closing');
       dialog.showModal();
     } else if (!open && dialog.open) {
-      dialog.close();
+      void closeDialogSmoothly(dialog);
     }
   }, [open]);
+
+  // Esc / yerel cancel olaylarında çıkış animasyonunu çalıştır
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      void closeDialogSmoothly(dialog);
+    };
+
+    dialog.addEventListener('cancel', onCancel);
+    return () => {
+      dialog.removeEventListener('cancel', onCancel);
+    };
+  }, []);
 
   // Safari / closedby desteğinin olmadığı tarayıcılar için light-dismiss yedeği
   useEffect(() => {
@@ -59,7 +78,7 @@ export function ModalDialog({
     };
     const onPointerUp = (e: PointerEvent) => {
       if (pressedOutside && isOutside(e) && dialog.open) {
-        dialog.close();
+        void closeDialogSmoothly(dialog);
       }
       pressedOutside = false;
     };
@@ -75,6 +94,7 @@ export function ModalDialog({
   const handleClose = () => {
     const dialog = dialogRef.current;
     if (dialog) {
+      dialog.removeAttribute('data-closing');
       dialog.returnValue = '';
     }
     onCloseRef.current();
@@ -96,21 +116,13 @@ export function ModalDialog({
           type="button"
           className="icon-btn modal-close-btn"
           aria-label="Kapat"
-          onClick={() => dialogRef.current?.close()}
+          onClick={() => {
+            if (dialogRef.current) {
+              void closeDialogSmoothly(dialogRef.current);
+            }
+          }}
         >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            width="15"
-            height="15"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <CloseIcon size={15} />
         </button>
       </div>
       <div className="modal-content">{children}</div>

@@ -17,6 +17,7 @@ import {
   type ChessComStats,
 } from '../services/chessComApi';
 import { ModalDialog } from './ModalDialog';
+import { ExternalLinkIcon, SideSwatchIcon } from './Icons';
 
 interface ChessComModalProps {
   open: boolean;
@@ -322,7 +323,8 @@ export function ChessComModal({
                     rel="noreferrer"
                     className="cc-ext-link"
                   >
-                    Chess.com Profili ↗
+                    <span>Chess.com Profili</span>
+                    <ExternalLinkIcon size={12} />
                   </a>
                 </div>
               </div>
@@ -428,20 +430,22 @@ export function ChessComModal({
                       <div className="cc-game-info">
                         <div className="cc-game-players">
                           <span
-                            className={
-                              outcome.userColor === 'w' ? 'is-me' : undefined
-                            }
+                            className={`cc-player-inline${
+                              outcome.userColor === 'w' ? ' is-me' : ''
+                            }`}
                           >
-                            ⬜ {game.white.username}{' '}
+                            <SideSwatchIcon color="w" size={12} />
+                            <span>{game.white.username}</span>
                             <span className="muted">({game.white.rating})</span>
                           </span>
                           <span className="muted">vs</span>
                           <span
-                            className={
-                              outcome.userColor === 'b' ? 'is-me' : undefined
-                            }
+                            className={`cc-player-inline${
+                              outcome.userColor === 'b' ? ' is-me' : ''
+                            }`}
                           >
-                            ⬛ {game.black.username}{' '}
+                            <SideSwatchIcon color="b" size={12} />
+                            <span>{game.black.username}</span>
                             <span className="muted">({game.black.rating})</span>
                           </span>
                         </div>

@@ -492,8 +492,16 @@ export function getLeaderboard(
 
 export function loadBoardTheme(): BoardThemeId {
   const val = getStorage()?.getItem(BOARD_THEME_KEY);
-  if (val === 'wood' || val === 'ocean' || val === 'tournament') return val;
-  return 'classic';
+  if (
+    val === 'amber' ||
+    val === 'classic' ||
+    val === 'wood' ||
+    val === 'ocean' ||
+    val === 'tournament'
+  ) {
+    return val;
+  }
+  return 'amber';
 }
 
 export function saveBoardTheme(theme: BoardThemeId): void {

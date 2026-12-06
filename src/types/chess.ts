@@ -80,7 +80,9 @@ export interface TimeControlConfig {
   category: TimeCategory;
 }
 
-export type BoardThemeId = 'classic' | 'wood' | 'ocean' | 'tournament';
+export type BoardThemeId = 'amber' | 'classic' | 'wood' | 'ocean' | 'tournament';
+
+export type ColorSchemePreference = 'auto' | 'light' | 'dark';
 
 export interface GameMetadata {
   whiteName?: string;
