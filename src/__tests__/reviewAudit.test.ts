@@ -777,6 +777,32 @@ describe('6. Matematiksel Değişmezler (Renk Simetrisi & Sıralama Monotonluğu
         evalAfter: { score: { type: 'cp', value: 120 }, best: 'g8h7' },
       },
       {
+        label: 'Greek Gift MultiPV Essential Brilliant',
+        fen: 'r1bq1rk1/pppn1ppp/4pn2/3p4/3P4/2PBPN2/PP3PPP/RNBQ1RK1 w - - 0 8',
+        from: 'd3',
+        to: 'h7',
+        evalBefore: {
+          score: { type: 'cp', value: 180 },
+          best: 'd3h7',
+          second: { type: 'cp', value: 30 },
+          secondMove: 'f1e1',
+        },
+        evalAfter: { score: { type: 'cp', value: 180 }, best: 'g8h7' },
+      },
+      {
+        label: 'Greek Gift MultiPV Unnecessary Sacrifice -> Best',
+        fen: 'r1bq1rk1/pppn1ppp/4pn2/3p4/3P4/2PBPN2/PP3PPP/RNBQ1RK1 w - - 0 8',
+        from: 'd3',
+        to: 'h7',
+        evalBefore: {
+          score: { type: 'cp', value: 120 },
+          best: 'd3h7',
+          second: { type: 'cp', value: 100 },
+          secondMove: 'f1e1',
+        },
+        evalAfter: { score: { type: 'cp', value: 120 }, best: 'g8h7' },
+      },
+      {
         label: 'MultiPV Great Castling',
         fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
         from: 'e1',

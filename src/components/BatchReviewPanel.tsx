@@ -346,7 +346,7 @@ export function BatchReviewPanel({
 
           <div className="batch-field">
             <span className="batch-field-label">
-              Toplu Derinlik (MultiPV 1)
+              Toplu Derinlik (MultiPV 2)
             </span>
             <div
               className="depth-selector"

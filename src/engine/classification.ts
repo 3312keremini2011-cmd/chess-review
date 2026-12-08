@@ -291,6 +291,170 @@ export function isGenuinePieceSacrifice(move: RecordedMove): boolean {
   return false;
 }
 
+/**
+ * Brilliant (!!) için standart motor derinliği eşiği.
+ * Bu eşiğin altındaki sığ analizlerde (örn. depth 8) sahte fedaları önlemek için
+ * ek sıkı kriterler uygulanır.
+ */
+export const MIN_BRILLIANT_STANDARD_DEPTH = 10;
+
+/**
+ * Konum rekabetçiliği üst sınırı (Win%):
+ * Fedasız en iyi alternatif zaten ~+3.52 piyon (~%78.5 Win%) ve üzeri açık ara kazanılmış
+ * konum veriyorsa feda maçın kaderini belirlemediği için Brilliant yerine Best verilir.
+ */
+export const BRILLIANT_MAX_NON_SACRIFICE_WIN = 78.5;
+
+/**
+ * MultiPV 2 alternatifinin kendisi de bir feda veya tehdit altındaki taşları bırakan
+ * ara şah (zwischenzug) ise (örn. 5... Nxg3 karşısında 5... Bb4+) izin verilen üst Win% sınırı.
+ */
+export const BRILLIANT_MAX_INTERMEZZO_ALT_WIN = 82.5;
+
+/**
+ * Konum rekabetçiliği alt sınırı (hamle sonrası Win%):
+ * Feda sonrasında oyuncu hâlâ açıkça kayıp/kötü konumdaysa (< ~-1.1 piyon / %40 Win%) Brilliant verilmez.
+ */
+export const BRILLIANT_MIN_AFTER_WIN = 40;
+
+/**
+ * Feda zorunluluğu (MultiPV 1 - MultiPV 2 minimum Win% farkı):
+ * Fedasız alternatif hamle zaten neredeyse aynı değerlendirmeyi veriyorsa Brilliant yerine Best verilir.
+ */
+export const BRILLIANT_MIN_MULTIPV_WIN_GAP = 6.0;
+
+/**
+ * Sığ derinlikte (< MIN_BRILLIANT_STANDARD_DEPTH) doğrudan sınıflandırma yapıldığında
+ * uygulanan daha sıkı Brilliant eşikleri.
+ */
+export const BRILLIANT_SHALLOW_MIN_MULTIPV_WIN_GAP = 12.0;
+export const BRILLIANT_SHALLOW_MAX_NON_SACRIFICE_WIN = 75;
+export const BRILLIANT_SHALLOW_MIN_AFTER_WIN = 45;
+
+/**
+ * MultiPV 2 alternatif hamlesinin "taşı feda etmeden oynanabilecek sakin bir alternatif"
+ * olup olmadığını ayırt eder:
+ * - Alternatif hamle kendi başına gerçek bir taş fedasıysa (çift feda konumu), veya
+ * - Alternatif hamle şah çeken bir ara hamle (zwischenzug) olup hamleden önce tehdit altında
+ *   olan ve güvenli kaçışı bulunan 3+ puanlık bir dost taşı tehdit altında bırakıyorsa
+ *   (örn. 5... Nxg3 karşısında 5... Bb4+), bu hamle fedasız sakin alternatif sayılmaz.
+ */
+function isAlternativeMoveSacrificialOrIntermezzo(
+  fenBefore: string,
+  altMoveUci: string,
+  moverColor: PieceColor
+): boolean {
+  if (!altMoveUci || altMoveUci.length < 4) return false;
+  const from = altMoveUci.slice(0, 2) as Square;
+  const to = altMoveUci.slice(2, 4) as Square;
+  const promotion =
+    altMoveUci.length > 4
+      ? (altMoveUci[4] as 'q' | 'r' | 'b' | 'n')
+      : undefined;
+
+  const chessBefore = new Chess(fenBefore);
+  const chessAfter = new Chess(fenBefore);
+  let applied;
+  try {
+    applied = chessAfter.move({ from, to, promotion });
+  } catch {
+    return false;
+  }
+  if (!applied) return false;
+
+  const altRecordedMove: RecordedMove = {
+    ply: 1,
+    moveNumber: 1,
+    san: applied.san,
+    uci: altMoveUci,
+    from: applied.from,
+    to: applied.to,
+    color: applied.color,
+    piece: applied.piece as PieceType,
+    captured: applied.captured as PieceType | undefined,
+    promotion: applied.promotion as 'q' | 'r' | 'b' | 'n' | undefined,
+    flags: applied.flags,
+    fenBefore,
+    fenAfter: chessAfter.fen(),
+  };
+
+  // 1) Alternatif hamlenin kendisi de gerçek bir taş fedasıysa
+  if (isGenuinePieceSacrifice(altRecordedMove)) {
+    return true;
+  }
+
+  // 2) Şah çeken ara hamle (zwischenzug) tehdit altındaki başka bir 3+ puanlık dost taşı bırakıyorsa
+  if (chessAfter.inCheck()) {
+    const boardBefore = chessBefore.board();
+    for (const row of boardBefore) {
+      for (const cell of row) {
+        if (!cell || cell.color !== moverColor || cell.square === from) {
+          continue;
+        }
+        const val = PIECE_VALUES[cell.type as PieceType];
+        if (val < 3) continue;
+
+        if (
+          isSquareUnderLosingThreat(chessBefore, cell.square, moverColor) &&
+          hasSafeEscapeMove(chessBefore, cell.square, moverColor) &&
+          isSquareUnderLosingThreat(chessAfter, cell.square, moverColor)
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Sığ derinlikte (örn. toplu analiz Hızlı 8) daha derin (depth 12) doğrulamaya
+ * gönderilmesi gereken potansiyel Brilliant (!!) feda adayını hızlıca belirler.
+ * Açıkça kayıp, ezici kazanılmış veya büyük kayıplı blunder fedalarını hemen eler
+ * ki derin doğrulama yalnızca gerçekçi nadir adaylar için çalışsın.
+ */
+export function isShallowBrilliantCandidate(
+  move: RecordedMove,
+  evalBefore: PositionEval,
+  evalAfter: PositionEval
+): boolean {
+  const winBeforeMover = scoreToWinPercentForColor(evalBefore.score, move.color);
+  const winAfterMover = scoreToWinPercentForColor(evalAfter.score, move.color);
+  const winLoss = Math.max(0, winBeforeMover - winAfterMover);
+  const isTopEngineMove =
+    Boolean(evalBefore.bestMoveUci) && move.uci === evalBefore.bestMoveUci;
+
+  // Sığ derinlikte belirgin kayıp veren (blunder/mistake) hamleler aday değildir
+  if (!isTopEngineMove && winLoss > 3.5) {
+    return false;
+  }
+
+  // Hamle sonrasında açıkça kayıp konumda kalıyorsa aday değildir
+  if (winAfterMover < BRILLIANT_MIN_AFTER_WIN - 6) {
+    return false;
+  }
+
+  // Zaten ezici üstünlükteki konumlarda (+5 piyon / >%86 Win%) aday değildir
+  const pv1 = evalBefore.lines.find((l) => l.multipv === 1);
+  const pv2 = evalBefore.lines.find((l) => l.multipv === 2);
+  if (
+    pv1 &&
+    pv2 &&
+    pv1.depth === pv2.depth &&
+    pv1.bestMoveUci !== pv2.bestMoveUci
+  ) {
+    const pv2Win = scoreToWinPercentForColor(pv2.score, move.color);
+    if (pv2Win > 86) {
+      return false;
+    }
+  } else if (winBeforeMover > 86) {
+    return false;
+  }
+
+  return isGenuinePieceSacrifice(move);
+}
+
 export interface ClassifyMoveInput {
   move: RecordedMove;
   evalBefore: PositionEval;
@@ -497,42 +661,99 @@ export function classifyMove({
     };
   }
 
-  // 6. Brilliant (!!): Near-optimal hamle + gerçek taktik taş fedası + kayıp/ezici uçlar dışında
-  const isInBrilliantWindow =
-    winBeforeMover >= 10 && winBeforeMover <= 94 && winAfterMover >= 35;
+  const pv1 = evalBefore.lines.find((l) => l.multipv === 1);
+  const pv2 = evalBefore.lines.find((l) => l.multipv === 2);
+  const hasConsistentPv2 = Boolean(
+    pv1 &&
+      pv2 &&
+      pv1.depth === pv2.depth &&
+      pv1.bestMoveUci !== pv2.bestMoveUci
+  );
+  const pv1Win =
+    hasConsistentPv2 && pv1
+      ? scoreToWinPercentForColor(pv1.score, move.color)
+      : winBeforeMover;
+  const pv2Win =
+    hasConsistentPv2 && pv2
+      ? scoreToWinPercentForColor(pv2.score, move.color)
+      : null;
+  const onlyMoveGap = pv2Win !== null ? pv1Win - pv2Win : null;
+
+  // 6. Brilliant (!!):
+  //    - Motorun 1 numaralı hamlesi + gerçek taktik taş fedası
+  //    - Konum rekabetçiliği: zaten açık ara kazanılmış (+3.5/+4.0+ piyon) veya hâlâ kayıp konumlar hariç
+  //    - Feda zorunluluğu (MultiPV 2): fedasız sakin alternatif neredeyse aynı skoru veriyorsa Brilliant değil Best
+  //    - Sığ derinlik koruması (< 10): MultiPV 2 zorunluluğu + daha yüksek fark ve dar konum penceresi
+  const minEvalDepth = Math.min(evalBefore.depth, evalAfter.depth);
+  const isShallowDepth = minEvalDepth < MIN_BRILLIANT_STANDARD_DEPTH;
+  const maxBrilliantWinLoss = isShallowDepth ? 1.5 : 5.0;
+  const afterWinFloor = isShallowDepth
+    ? BRILLIANT_SHALLOW_MIN_AFTER_WIN
+    : BRILLIANT_MIN_AFTER_WIN;
 
   if (
-    effectiveWinLoss <= 1.5 &&
-    isInBrilliantWindow &&
+    isTopEngineMove &&
+    effectiveWinLoss <= 1.0 &&
+    winLoss <= maxBrilliantWinLoss &&
+    winBeforeMover >= 15 &&
+    winAfterMover >= afterWinFloor &&
     isGenuinePieceSacrifice(move)
   ) {
-    return {
-      classification: 'brilliant',
-      winBeforeMover,
-      winAfterMover,
-      winLoss,
-      accuracy: applyLostPositionAccuracyCap(
-        moveAccuracyFromWinLoss(Math.min(effectiveWinLoss, 0.5)),
+    let passesCompetitivenessAndNecessity = false;
+
+    if (hasConsistentPv2 && pv2 && pv2Win !== null && onlyMoveGap !== null) {
+      if (isShallowDepth) {
+        // Sığ derinlikte yalnızca açık ara tek kazanan/kurtarıcı fedalar geçebilir
+        passesCompetitivenessAndNecessity =
+          pv2Win <= BRILLIANT_SHALLOW_MAX_NON_SACRIFICE_WIN &&
+          onlyMoveGap >= BRILLIANT_SHALLOW_MIN_MULTIPV_WIN_GAP &&
+          winAfterMover - pv2Win >= BRILLIANT_SHALLOW_MIN_MULTIPV_WIN_GAP * 0.5;
+      } else {
+        const pv2IsSacOrIntermezzo = isAlternativeMoveSacrificialOrIntermezzo(
+          move.fenBefore,
+          pv2.bestMoveUci,
+          move.color
+        );
+        if (pv2IsSacOrIntermezzo) {
+          // Alternatif de feda veya tehdit altındaki taşları bırakan ara şahsa (örn. 5... Nxg3 vs 5... Bb4+)
+          passesCompetitivenessAndNecessity =
+            pv2Win <= BRILLIANT_MAX_INTERMEZZO_ALT_WIN && onlyMoveGap >= 0;
+        } else {
+          // Fedasız sakin alternatif varsa: konum zaten açık ara kazanılmış olmamalı VE feda belirgin üstünlük sağlamalı
+          passesCompetitivenessAndNecessity =
+            pv2Win <= BRILLIANT_MAX_NON_SACRIFICE_WIN &&
+            onlyMoveGap >= BRILLIANT_MIN_MULTIPV_WIN_GAP &&
+            winAfterMover - pv2Win >= BRILLIANT_MIN_MULTIPV_WIN_GAP * 0.5;
+        }
+      }
+    } else if (!isShallowDepth) {
+      // MultiPV 2 yoksa yalnızca standart derinlikte ve dengeli/kritik konumlarda izin ver
+      passesCompetitivenessAndNecessity =
+        winBeforeMover <= BRILLIANT_MAX_NON_SACRIFICE_WIN;
+    }
+
+    if (passesCompetitivenessAndNecessity) {
+      return {
+        classification: 'brilliant',
         winBeforeMover,
-        mateBefore
-      ),
-    };
+        winAfterMover,
+        winLoss,
+        accuracy: applyLostPositionAccuracyCap(
+          moveAccuracyFromWinLoss(Math.min(effectiveWinLoss, 0.5)),
+          winBeforeMover,
+          mateBefore
+        ),
+      };
+    }
   }
 
   // 7. Great (!): Aynı derinlikteki MultiPV 1 ile 2 arasında >= 15% Win farkı olan tek iyi hamle
-  const pv1 = evalBefore.lines.find((l) => l.multipv === 1);
-  const pv2 = evalBefore.lines.find((l) => l.multipv === 2);
   if (
-    pv1 &&
+    hasConsistentPv2 &&
     pv2 &&
-    pv1.depth === pv2.depth &&
-    pv1.bestMoveUci !== pv2.bestMoveUci &&
+    onlyMoveGap !== null &&
     (isTopEngineMove || (effectiveWinLoss <= 1.0 && move.uci !== pv2.bestMoveUci))
   ) {
-    const pv1Win = scoreToWinPercentForColor(pv1.score, move.color);
-    const pv2Win = scoreToWinPercentForColor(pv2.score, move.color);
-    const onlyMoveGap = pv1Win - pv2Win;
-
     if (onlyMoveGap >= 15 && winAfterMover >= 35) {
       return {
         classification: 'great',

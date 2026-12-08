@@ -10,7 +10,11 @@ import type {
 } from '../types/review';
 import { parsePgnGame, START_FEN } from '../core/chessRules';
 import { createEmptyBadgeCounts } from './badges';
-import { classifyMove, computeSideStats } from './classification';
+import {
+  classifyMove,
+  computeSideStats,
+  isShallowBrilliantCandidate,
+} from './classification';
 import { evaluateTerminalPosition, normalizeFenCacheKey } from './gameReview';
 import { isBookPosition, normalizeFenPosition } from './openingBook';
 import { StockfishClient } from './stockfishClient';
@@ -28,10 +32,14 @@ export const BATCH_REVIEW_DEPTHS: ReadonlyArray<{
 ];
 
 export const DEFAULT_BATCH_REVIEW_DEPTH: BatchReviewDepth = 8;
-/** Toplu analizde hız için daima MultiPV 1 kullanılır */
-export const BATCH_MULTIPV = 1;
+/** Toplu analizde Great (!) ve Brilliant (!!) ikinci-en-iyi hamle tespiti için MultiPV 2 kullanılır */
+export const BATCH_MULTIPV = 2;
+/** Sığ toplu analizlerde (örn. Hızlı 8) olası Brilliant adaylarını doğrulamak için kullanılan derinlik */
+export const BRILLIANT_VERIFY_DEPTH = 12;
 /** 1000 maçta bellek taşmasını önlemek için ortak FEN önbelleği üst sınırı */
 export const MAX_BATCH_FEN_CACHE_SIZE = 15_000;
+/** Derin doğrulama yapılan nadir feda adayları için sınırlı boyutlu önbellek üst sınırı */
+export const MAX_BATCH_VERIFY_CACHE_SIZE = 2_000;
 
 export function clampBatchGameCount(raw: number): number {
   if (!Number.isFinite(raw)) return 10;
@@ -104,29 +112,33 @@ export class SharedBatchFenCache {
 
   set(fen: string, evaluation: PositionEval): void {
     const key = normalizeFenCacheKey(fen);
-    if (this.map.has(key)) return;
 
-    if (this.map.size >= this.maxSize) {
+    // Uzun PV dizilerini keserek RAM tüketimini minimumda tut; Great/Brilliant için MultiPV 1 ve 2'yi koru
+    const compactLines = evaluation.lines.slice(0, 2).map((line) => ({
+      ...line,
+      pv: line.bestMoveUci ? [line.bestMoveUci] : [],
+    }));
+
+    const existing = this.map.get(key);
+    if (existing) {
+      if (
+        existing.depth > evaluation.depth ||
+        (existing.depth === evaluation.depth &&
+          existing.lines.length >= compactLines.length)
+      ) {
+        return;
+      }
+    } else if (this.map.size >= this.maxSize) {
       const oldestKey = this.map.keys().next().value;
       if (oldestKey !== undefined) {
         this.map.delete(oldestKey);
       }
     }
 
-    // Uzun PV dizilerini keserek RAM tüketimini minimumda tut
-    const primaryLine = evaluation.lines[0]
-      ? {
-          ...evaluation.lines[0],
-          pv: evaluation.lines[0].bestMoveUci
-            ? [evaluation.lines[0].bestMoveUci]
-            : [],
-        }
-      : undefined;
-
     this.map.set(key, {
       fen: '',
       depth: evaluation.depth,
-      lines: primaryLine ? [primaryLine] : [],
+      lines: compactLines,
       bestMoveUci: evaluation.bestMoveUci,
       score: evaluation.score,
       winPercentWhite: evaluation.winPercentWhite,
@@ -241,7 +253,7 @@ export interface RunBatchGameReviewOptions {
   depth?: BatchReviewDepth;
   signal?: AbortSignal;
   onProgress?: (progress: BatchReviewProgress) => void;
-  /** Testler için özel motor enjeksiyonu; varsayılan olarak Stockfish 19 Lite (MultiPV 1) kullanılır */
+  /** Testler için özel motor enjeksiyonu; varsayılan olarak Stockfish 19 Lite (MultiPV 2) kullanılır */
   evaluator?: BatchPositionEvaluator;
   /** Testler için özel main-thread yield enjeksiyonu */
   yieldFn?: () => Promise<void>;
@@ -251,8 +263,9 @@ export interface RunBatchGameReviewOptions {
 
 /**
  * Oyuncunun son 2–1000 maçını hız ve bellek optimizasyonlarıyla toplu analiz eder:
- * - Tek Stockfish Web Worker oturumu + `MultiPV = 1` + tam güç (`Skill Level 20`)
- * - Oturum boyu paylaşılan sınırlı boyutlu FEN önbelleği
+ * - Tek Stockfish Web Worker oturumu + `MultiPV = 2` + tam güç (`Skill Level 20`)
+ * - Oturum boyu paylaşılan sınırlı boyutlu FEN önbelleği (MultiPV 1 ve 2 korunarak)
+ * - Sığ derinlikte (`Hızlı 8`) nadir Brilliant feda adaylarının `BRILLIANT_VERIFY_DEPTH` (12) ile doğrulanması
  * - Maç aralarında (ve uzun maçlarda ara noktalarda) ana iş parçacığına nefes aldırma (`yieldToMain`)
  * - Her maç tamamlandığında detaylı hamle/eval dizileri atılır, bellekte yalnızca `BatchGameSummary` tutulur
  * - Durdurma (`AbortSignal`) halinde o ana kadar tamamlanan maçların istatistiklerini döndürür
@@ -275,6 +288,9 @@ export async function runBatchGameReview({
 
   const summaries: BatchGameSummary[] = [];
   const sharedCache = new SharedBatchFenCache(maxCacheSize);
+  const verifiedCache = new SharedBatchFenCache(
+    Math.min(maxCacheSize, MAX_BATCH_VERIFY_CACHE_SIZE)
+  );
   let skippedGames = 0;
 
   const emitProgress = (
@@ -406,23 +422,75 @@ export async function runBatchGameReview({
       }
 
       // Geçici sınıflandırma yap, yalnızca özet sonucu çıkar ve hamle/eval dizilerini GC'ye bırak
+      const evaluateVerifiedPosition = async (
+        fen: string
+      ): Promise<PositionEval> => {
+        const cached = verifiedCache.get(fen);
+        if (cached) return cached;
+        const evaluated = await engine.evaluatePosition(
+          fen,
+          BRILLIANT_VERIFY_DEPTH,
+          signal
+        );
+        verifiedCache.set(fen, evaluated);
+        return evaluated;
+      };
+
       let stillInBook =
         normalizeFenPosition(initialFen) === normalizeFenPosition(START_FEN);
-      const tempReviewed: ReviewedMove[] = moves.map((move, idx) => {
-        const evalBefore = evals[idx];
-        const evalAfter = evals[idx + 1];
+      const tempReviewed: ReviewedMove[] = [];
+
+      for (let idx = 0; idx < moves.length; idx++) {
+        const move = moves[idx];
+        let evalBefore = evals[idx];
+        let evalAfter = evals[idx + 1];
         const inBookNow =
           stillInBook && move.ply <= 12 && isBookPosition(move.fenAfter);
         if (!inBookNow) {
           stillInBook = false;
         }
+
+        // Sığ derinlikte (örn. Hızlı 8) olası Brilliant feda adaylarını depth 12 ile doğrula
+        if (
+          !inBookNow &&
+          depth < BRILLIANT_VERIFY_DEPTH &&
+          evalBefore.depth > 0 &&
+          evalAfter.depth > 0 &&
+          isShallowBrilliantCandidate(move, evalBefore, evalAfter)
+        ) {
+          if (signal?.aborted) {
+            gameAborted = true;
+            stopped = true;
+            break;
+          }
+          try {
+            evalBefore = await evaluateVerifiedPosition(move.fenBefore);
+            if (signal?.aborted) {
+              gameAborted = true;
+              stopped = true;
+              break;
+            }
+            evalAfter = await evaluateVerifiedPosition(move.fenAfter);
+          } catch (err) {
+            if (
+              signal?.aborted ||
+              (err instanceof DOMException && err.name === 'AbortError')
+            ) {
+              gameAborted = true;
+              stopped = true;
+              break;
+            }
+            throw err;
+          }
+        }
+
         const cls = classifyMove({
           move,
           evalBefore,
           evalAfter,
           isInOpeningBook: inBookNow,
         });
-        return {
+        tempReviewed.push({
           ply: move.ply,
           move,
           evalBefore,
@@ -433,8 +501,12 @@ export async function runBatchGameReview({
           winAfterMover: cls.winAfterMover,
           winLoss: cls.winLoss,
           accuracy: cls.accuracy,
-        };
-      });
+        });
+      }
+
+      if (gameAborted) {
+        break;
+      }
 
       const whiteStats = computeSideStats(tempReviewed, 'w');
       const blackStats = computeSideStats(tempReviewed, 'b');

@@ -16,15 +16,16 @@ function makeEval(
   score: EvalScore,
   bestMoveUci: string,
   secondScore?: EvalScore,
-  secondMoveUci = 'a1a1'
+  secondMoveUci = 'a1a1',
+  depth = 12
 ): PositionEval {
   const lines = [
-    { multipv: 1, depth: 12, score, bestMoveUci, pv: [bestMoveUci] },
+    { multipv: 1, depth, score, bestMoveUci, pv: [bestMoveUci] },
   ];
   if (secondScore) {
     lines.push({
       multipv: 2,
-      depth: 12,
+      depth,
       score: secondScore,
       bestMoveUci: secondMoveUci,
       pv: [secondMoveUci],
@@ -32,7 +33,7 @@ function makeEval(
   }
   return {
     fen,
-    depth: 12,
+    depth,
     lines,
     bestMoveUci,
     score,
@@ -358,5 +359,179 @@ describe('classification & Win% math', () => {
     expect(whiteStats.accuracy).toBeLessThanOrEqual(35);
     expect(blackStats.accuracy).toBeGreaterThanOrEqual(75);
     expect(blackStats.accuracy).toBeLessThanOrEqual(82);
+  });
+
+  it('Brilliant (!!) konum rekabetçiliği: açık ara kazanılmış (+4.0+) veya hâlâ kayıp konumda verilmez, dengeli konumdan kazandıran veya kurtaran fedaya verilir', () => {
+    const greekGiftFen =
+      'r1bq1rk1/pppn1ppp/4pn2/3p4/3P4/2PBPN2/PP3PPP/RNBQ1RK1 w - - 0 8';
+    const bxh7 = applyMove(greekGiftFen, { from: 'd3', to: 'h7' }, 15)!;
+    expect(isGenuinePieceSacrifice(bxh7)).toBe(true);
+
+    // 1) Fedasız sakin alternatif (Re1) zaten +4.0 piyon kazanmışsa -> Brilliant değil Best
+    const alreadyWinningWithPv2 = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 480 },
+        'd3h7',
+        { type: 'cp', value: 400 },
+        'f1e1'
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 480 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(alreadyWinningWithPv2.classification).toBe('best');
+
+    // 2) Tek PV durumunda da +4.2 piyon açık ara üstünlükte -> Brilliant değil Best
+    const alreadyWinningSinglePv = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(greekGiftFen, { type: 'cp', value: 420 }, 'd3h7'),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 420 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(alreadyWinningSinglePv.classification).toBe('best');
+
+    // 3) Dengeli konumdan (+0.4) feda ile ezici üstünlüğe (+5.5) sıçrama -> Brilliant (!!)
+    const decisiveFromBalanced = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 550 },
+        'd3h7',
+        { type: 'cp', value: 40 },
+        'f1e1'
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 550 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(decisiveFromBalanced.classification).toBe('brilliant');
+
+    // 4) Hamle sonrasında hâlâ açıkça kayıp konumda (-1.8 piyon) kalıyorsa -> Brilliant verilmez
+    const stillWorseAfterSac = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: -180 },
+        'd3h7',
+        { type: 'cp', value: -480 },
+        'f1e1'
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: -180 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(stillWorseAfterSac.classification).not.toBe('brilliant');
+
+    // 5) Kayıp alternatiften (-3.0) eşitliğe (0.0) kurtaran savunma fedası -> Brilliant (!!)
+    const defensiveRescue = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 0 },
+        'd3h7',
+        { type: 'cp', value: -300 },
+        'f1e1'
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 0 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(defensiveRescue.classification).toBe('brilliant');
+  });
+
+  it('Brilliant (!!) feda zorunluluğu (MultiPV 2): fedasız alternatif neredeyse aynı skoru veriyorsa Best sayılır', () => {
+    const greekGiftFen =
+      'r1bq1rk1/pppn1ppp/4pn2/3p4/3P4/2PBPN2/PP3PPP/RNBQ1RK1 w - - 0 8';
+    const bxh7 = applyMove(greekGiftFen, { from: 'd3', to: 'h7' }, 15)!;
+
+    // Fedasız sakin alternatif (Re1) +95 cp, feda +120 cp (fark çok küçük) -> Best
+    const unnecessarySac = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 120 },
+        'd3h7',
+        { type: 'cp', value: 95 },
+        'f1e1'
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 120 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(unnecessarySac.classification).toBe('best');
+
+    // 1-ply ufuk çökmesi: evalBefore +180 / pv2 +100 iken evalAfter +105'e düşüyorsa -> Best
+    const horizonEvaporated = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 180 },
+        'd3h7',
+        { type: 'cp', value: 100 },
+        'f1e1'
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 105 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(horizonEvaporated.classification).toBe('best');
+
+    // Fedasız alternatif belirgin biçimde daha kötüyse (+160 vs +30) -> Brilliant (!!)
+    const essentialSac = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 160 },
+        'd3h7',
+        { type: 'cp', value: 30 },
+        'f1e1'
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 160 }, 'g8h7'),
+      isInOpeningBook: false,
+    });
+    expect(essentialSac.classification).toBe('brilliant');
+  });
+
+  it('Brilliant (!!) sığ derinlik koruması (depth 8): zayıf/tek-PV sığ fedaları reddeder, yalnızca tartışmasız taktikleri onaylar', () => {
+    const greekGiftFen =
+      'r1bq1rk1/pppn1ppp/4pn2/3p4/3P4/2PBPN2/PP3PPP/RNBQ1RK1 w - - 0 8';
+    const bxh7 = applyMove(greekGiftFen, { from: 'd3', to: 'h7' }, 15)!;
+
+    // 1) depth 8'de MultiPV 2 yoksa -> Brilliant verilmez (Best)
+    const shallowNoPv2 = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(greekGiftFen, { type: 'cp', value: 160 }, 'd3h7', undefined, 'a1a1', 8),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 160 }, 'g8h7', undefined, 'a1a1', 8),
+      isInOpeningBook: false,
+    });
+    expect(shallowNoPv2.classification).toBe('best');
+
+    // 2) depth 8'de fark yalnızca orta düzeydeyse (~8% < 12%) -> Brilliant verilmez (Best)
+    const shallowModerateGap = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 160 },
+        'd3h7',
+        { type: 'cp', value: 70 },
+        'f1e1',
+        8
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 160 }, 'g8h7', undefined, 'a1a1', 8),
+      isInOpeningBook: false,
+    });
+    expect(shallowModerateGap.classification).toBe('best');
+
+    // 3) depth 8'de dahi tartışmasız büyük fark (>12% Win, +300 vs +20) -> Brilliant (!!)
+    const shallowDecisive = classifyMove({
+      move: bxh7,
+      evalBefore: makeEval(
+        greekGiftFen,
+        { type: 'cp', value: 300 },
+        'd3h7',
+        { type: 'cp', value: 20 },
+        'f1e1',
+        8
+      ),
+      evalAfter: makeEval(bxh7.fenAfter, { type: 'cp', value: 300 }, 'g8h7', undefined, 'a1a1', 8),
+      isInOpeningBook: false,
+    });
+    expect(shallowDecisive.classification).toBe('brilliant');
   });
 });
