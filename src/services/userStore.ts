@@ -1,10 +1,17 @@
-import type { BoardThemeId, PieceColor, TimeCategory } from '../types/chess';
+import type {
+  AppSettings,
+  BoardThemeId,
+  PieceColor,
+  TimeCategory,
+} from '../types/chess';
 import { calculateEloChange, DEFAULT_ELO } from '../core/eloRating';
 
 const USERS_STORAGE_KEY = 'chess_review_users_v1';
 const ACTIVE_USER_KEY = 'chess_review_active_user_v1';
 const BOARD_THEME_KEY = 'chess_review_board_theme_v1';
 const SHOW_COORDS_KEY = 'chess_review_show_coords_v1';
+/** Mevcut tüm kullanıcıların ELO'sunu yalnızca bu güncellemeye özel bir kez 400'e sıfırlayan migration bayrağı */
+export const ELO_RESET_400_MIGRATION_KEY = 'chess_review_elo_reset_400_v1';
 
 const AVATAR_PALETTE = [
   '#5c9ce6',
@@ -66,6 +73,7 @@ export interface UserProfile {
   ratingHistory: RatingHistoryPoint[];
   stats: UserStats;
   games: SavedGameRecord[];
+  settings?: Partial<AppSettings>;
 }
 
 interface StoredUserRecord extends UserProfile {
@@ -126,9 +134,7 @@ function stripSecrets(rec: StoredUserRecord): UserProfile {
   return profile;
 }
 
-function loadAllStoredUsers(): StoredUserRecord[] {
-  const storage = getStorage();
-  if (!storage) return [];
+function readRawStoredUsers(storage: Storage): StoredUserRecord[] {
   try {
     const raw = storage.getItem(USERS_STORAGE_KEY);
     if (!raw) return [];
@@ -154,6 +160,60 @@ function saveAllStoredUsers(users: StoredUserRecord[]): void {
   } catch {
     // kota dolu olabilir
   }
+}
+
+/**
+ * Tek seferlik ELO 400 sıfırlama migration'ı:
+ * - Daha önce çalışmadıysa (`chess_review_elo_reset_400_v1 !== '1'`), kayıtlı tüm kullanıcıların
+ *   tüm oyun türlerindeki (`bullet`, `blitz`, `rapid`, `classical`, `puzzle`) ELO değerlerini
+ *   bir kez `400` yapar ve bayrağı kalıcı olarak işaretler.
+ * - Sonraki sayfa yenilemelerinde tekrar sıfırlamaz; yeni maçlarda ELO normal şekilde değişir.
+ */
+export function ensureInitialEloResetMigration(): boolean {
+  const storage = getStorage();
+  if (!storage) return false;
+
+  try {
+    if (storage.getItem(ELO_RESET_400_MIGRATION_KEY) === '1') {
+      return false;
+    }
+
+    const users = readRawStoredUsers(storage);
+    if (users.length > 0) {
+      const now = Date.now();
+      const migrated: StoredUserRecord[] = users.map((u) => ({
+        ...u,
+        ratings: {
+          bullet: DEFAULT_ELO,
+          blitz: DEFAULT_ELO,
+          rapid: DEFAULT_ELO,
+          classical: DEFAULT_ELO,
+          puzzle: DEFAULT_ELO,
+        },
+        ratingHistory: [
+          {
+            timestamp: now,
+            category: 'rapid',
+            rating: DEFAULT_ELO,
+            delta: 0,
+          },
+        ],
+      }));
+      storage.setItem(USERS_STORAGE_KEY, JSON.stringify(migrated));
+    }
+
+    storage.setItem(ELO_RESET_400_MIGRATION_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadAllStoredUsers(): StoredUserRecord[] {
+  const storage = getStorage();
+  if (!storage) return [];
+  ensureInitialEloResetMigration();
+  return readRawStoredUsers(storage);
 }
 
 export function normalizeUsername(raw: string): string {
@@ -319,6 +379,28 @@ export function updateUserProfile(
   return stripSecrets(updated);
 }
 
+export function updateUserSettings(
+  userId: string,
+  settings: Partial<AppSettings>
+): UserProfile | null {
+  const users = loadAllStoredUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx < 0) return null;
+
+  const target = users[idx];
+  const updated: StoredUserRecord = {
+    ...target,
+    settings: {
+      ...(target.settings ?? {}),
+      ...settings,
+    },
+  };
+
+  users[idx] = updated;
+  saveAllStoredUsers(users);
+  return stripSecrets(updated);
+}
+
 export interface RecordMatchInput {
   userId: string;
   mode: 'online' | 'bot' | 'local';
@@ -406,7 +488,7 @@ export function recordGameForUser(
     gamesByCategory: nextGamesByCat,
     ratingHistory: nextHistory.slice(-80),
     stats: nextStats,
-    games: [savedGame, ...target.games].slice(0, 60),
+    games: [savedGame, ...target.games].slice(0, 200),
   };
 
   users[idx] = updated;

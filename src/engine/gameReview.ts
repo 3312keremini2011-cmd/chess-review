@@ -19,6 +19,17 @@ import {
   DEFAULT_MULTIPV,
   StockfishClient,
 } from './stockfishClient';
+import type { SingleReviewDepth } from '../types/review';
+
+export const SINGLE_REVIEW_DEPTHS: ReadonlyArray<{
+  depth: SingleReviewDepth;
+  label: string;
+}> = [
+  { depth: 12, label: 'Hızlı (12)' },
+  { depth: 15, label: 'Derin (15)' },
+];
+
+export const DEFAULT_SINGLE_REVIEW_DEPTH: SingleReviewDepth = 12;
 
 /**
  * Önbellek anahtarı:
@@ -91,6 +102,7 @@ export async function runGameReview({
     status: 'loading_engine',
     current: 0,
     total: totalPositions,
+    depth,
   });
 
   const client = new StockfishClient();
@@ -115,6 +127,7 @@ export async function runGameReview({
         status: 'analyzing',
         current: i,
         total: totalPositions,
+        depth,
       });
 
       const fen = fens[i];
@@ -178,6 +191,7 @@ export async function runGameReview({
       status: 'done',
       current: totalPositions,
       total: totalPositions,
+      depth,
     });
 
     return {

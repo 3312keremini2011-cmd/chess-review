@@ -10,12 +10,14 @@ import type {
   GameReviewResult,
   ReviewedMove,
   ReviewProgress,
+  SingleReviewDepth,
 } from '../types/review';
 import {
   BOT_ELO_LEVELS,
   type BotElo,
   type BotSideChoice,
 } from '../engine/botPlayer';
+import { SINGLE_REVIEW_DEPTHS } from '../engine/gameReview';
 import type { OpeningInfo } from '../engine/openingBook';
 import { TIME_CONTROLS } from '../core/eloRating';
 import {
@@ -76,6 +78,7 @@ interface SidePanelProps {
   moves: RecordedMove[];
   activePly: number;
   isReviewMode: boolean;
+  reviewDepth: SingleReviewDepth;
   reviewProgress: ReviewProgress;
   reviewResult: GameReviewResult | null;
   activeReviewedMove: ReviewedMove | null;
@@ -98,6 +101,7 @@ interface SidePanelProps {
   onRetryConnection: () => void;
   onLeaveRoom: () => void;
   onSelectPly: (ply: number) => void;
+  onSelectReviewDepth: (depth: SingleReviewDepth) => void;
   onStartReview: () => void;
   onCancelReview: () => void;
   onTakeback: () => void;
@@ -168,6 +172,7 @@ export function SidePanel({
   moves,
   activePly,
   isReviewMode,
+  reviewDepth,
   reviewProgress,
   reviewResult,
   activeReviewedMove,
@@ -189,6 +194,7 @@ export function SidePanel({
   onRetryConnection,
   onLeaveRoom,
   onSelectPly,
+  onSelectReviewDepth,
   onStartReview,
   onCancelReview,
   onTakeback,
@@ -407,11 +413,14 @@ export function SidePanel({
       {isReviewMode && reviewResult && (
         <ReviewSummary
           review={reviewResult}
+          reviewDepth={reviewDepth}
+          isReanalyzing={isAnalyzing}
           activeReviewedMove={activeReviewedMove}
           activePly={activePly}
           coachComment={coachComment}
           activeTab={reviewTab}
           onSelectTab={setReviewTab}
+          onSelectDepth={onSelectReviewDepth}
           onSelectPly={onSelectPly}
         />
       )}
@@ -792,7 +801,7 @@ export function SidePanel({
             <span>
               {reviewProgress.status === 'loading_engine'
                 ? 'Stockfish WASM yükleniyor...'
-                : `Analiz ediliyor (${reviewProgress.current}/${reviewProgress.total})`}
+                : `Analiz ediliyor · D${reviewProgress.depth ?? reviewDepth} (${reviewProgress.current}/${reviewProgress.total})`}
             </span>
             <span className="mono">%{progressPercent}</span>
           </div>
@@ -877,14 +886,33 @@ export function SidePanel({
 
       <div className="controls-bar">
         {moves.length > 0 && !reviewResult && !isAnalyzing && (
-          <button
-            type="button"
-            className={`btn btn-with-icon${isFinished ? ' btn-primary' : ''}`}
-            onClick={onStartReview}
-          >
-            <ReviewIcon size={15} />
-            <span>Game Review (Stockfish Analiz)</span>
-          </button>
+          <div className="review-launch-row">
+            <button
+              type="button"
+              className={`btn btn-with-icon review-launch-btn${isFinished ? ' btn-primary' : ''}`}
+              onClick={onStartReview}
+            >
+              <ReviewIcon size={15} />
+              <span>Game Review</span>
+            </button>
+            <div
+              className="depth-selector"
+              role="group"
+              aria-label="Tek maç analiz derinliği"
+            >
+              {SINGLE_REVIEW_DEPTHS.map((opt) => (
+                <button
+                  key={opt.depth}
+                  type="button"
+                  className={`depth-opt-btn${reviewDepth === opt.depth ? ' active' : ''}`}
+                  aria-pressed={reviewDepth === opt.depth}
+                  onClick={() => onSelectReviewDepth(opt.depth)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
         {/* Yardımcı oyun aksiyonları: Geri Al + İpucu + PGN veya Beraberlik + Rövanş */}

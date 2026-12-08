@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import type { PieceColor, TimeCategory } from '../types/chess';
-import { TIME_CATEGORY_LABELS } from '../core/eloRating';
+import type { BatchGameInput } from '../types/review';
+import { DEFAULT_ELO, TIME_CATEGORY_LABELS } from '../core/eloRating';
 import { parsePgnGame, type ParsedPgnGame } from '../core/chessRules';
 import {
   getLeaderboard,
@@ -12,6 +13,7 @@ import {
   type UserProfile,
 } from '../services/userStore';
 import { ModalDialog } from './ModalDialog';
+import { BatchReviewPanel } from './BatchReviewPanel';
 import { SideSwatchIcon } from './Icons';
 
 interface AccountModalProps {
@@ -104,7 +106,7 @@ export function AccountModal({
 }: AccountModalProps) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [profileTab, setProfileTab] = useState<
-    'overview' | 'history' | 'leaderboard'
+    'overview' | 'history' | 'batch' | 'leaderboard'
   >('overview');
   const [leaderboardCategory, setLeaderboardCategory] = useState<
     TimeCategory | 'puzzle'
@@ -406,13 +408,34 @@ export function AccountModal({
               className="btn btn-primary"
               disabled={submitting}
             >
-              {submitting ? 'Oluşturuluyor...' : 'Hesap Oluştur (1200 ELO)'}
+              {submitting
+                ? 'Oluşturuluyor...'
+                : `Hesap Oluştur (${DEFAULT_ELO} ELO)`}
             </button>
           </form>
         )}
       </ModalDialog>
     );
   }
+
+  const loadLocalBatchGames = async (count: number): Promise<BatchGameInput[]> =>
+    user.games
+      .filter((g) => Boolean(g.pgn))
+      .slice(0, count)
+      .map((g) => ({
+        id: g.id,
+        pgn: g.pgn,
+        playerColor: g.playerColor,
+        playerName: user.displayName,
+        opponentName: g.opponentName,
+        playerElo: g.eloBefore,
+        opponentElo: g.opponentElo,
+        outcome: g.outcome,
+        timeControlLabel: g.timeControlLabel,
+        playedAt: g.playedAt,
+        opening: g.opening,
+        source: g.mode,
+      }));
 
   return (
     <ModalDialog
@@ -480,6 +503,15 @@ export function AccountModal({
             onClick={() => setProfileTab('history')}
           >
             Maç Geçmişi ({user.games.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={profileTab === 'batch'}
+            className="modal-tab-btn"
+            onClick={() => setProfileTab('batch')}
+          >
+            Toplu Analiz
           </button>
           <button
             type="button"
@@ -626,6 +658,18 @@ export function AccountModal({
               ))
             )}
           </div>
+        )}
+
+        {profileTab === 'batch' && (
+          <BatchReviewPanel
+            playerName={user.displayName}
+            availableGamesCount={user.games.filter((g) => Boolean(g.pgn)).length}
+            loadGames={loadLocalBatchGames}
+            onOpenSingleReview={(parsed, perspective) => {
+              onLoadSavedGame(parsed, perspective, true);
+              onClose();
+            }}
+          />
         )}
 
         {profileTab === 'leaderboard' && (

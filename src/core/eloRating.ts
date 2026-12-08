@@ -4,7 +4,7 @@ import type {
   TimeControlId,
 } from '../types/chess';
 
-export const DEFAULT_ELO = 1200;
+export const DEFAULT_ELO = 400;
 export const MIN_ELO = 100;
 
 export const TIME_CONTROLS: ReadonlyArray<TimeControlConfig> = [

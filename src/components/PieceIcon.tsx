@@ -1,27 +1,110 @@
-import type { PieceColor, PieceType } from '../types/chess';
+import { createContext, useContext } from 'react';
+import type { PieceColor, PieceStyleId, PieceType } from '../types/chess';
+
+export const PieceStyleContext = createContext<PieceStyleId>('neo');
+
+interface PieceStylePalette {
+  whiteFill: string;
+  whiteStroke: string;
+  whiteAccent: string;
+  blackFill: string;
+  blackStroke: string;
+  blackAccent: string;
+  whiteOuterWidth: number;
+  blackOuterWidth: number;
+  whiteAccentWidth: number;
+  blackAccentWidth: number;
+  dropShadow?: string;
+}
+
+const PIECE_STYLE_PALETTES: Record<PieceStyleId, PieceStylePalette> = {
+  neo: {
+    whiteFill: '#f4f4f6',
+    whiteStroke: '#1f2328',
+    whiteAccent: '#1f2328',
+    blackFill: '#23272e',
+    blackStroke: '#a1a1aa',
+    blackAccent: '#a1a1aa',
+    whiteOuterWidth: 1.6,
+    blackOuterWidth: 1.45,
+    whiteAccentWidth: 1.4,
+    blackAccentWidth: 1.25,
+  },
+  classic: {
+    whiteFill: '#fff9eb',
+    whiteStroke: '#181410',
+    whiteAccent: '#2b241c',
+    blackFill: '#1c1917',
+    blackStroke: '#0d0b0a',
+    blackAccent: '#e7decb',
+    whiteOuterWidth: 1.85,
+    blackOuterWidth: 1.75,
+    whiteAccentWidth: 1.5,
+    blackAccentWidth: 1.4,
+    dropShadow: 'drop-shadow(0 1px 1px rgba(0,0,0,0.28))',
+  },
+  wood: {
+    whiteFill: '#f6e1bc',
+    whiteStroke: '#663c1a',
+    whiteAccent: '#7c4c24',
+    blackFill: '#5c3419',
+    blackStroke: '#2b1608',
+    blackAccent: '#e5be8a',
+    whiteOuterWidth: 1.7,
+    blackOuterWidth: 1.6,
+    whiteAccentWidth: 1.4,
+    blackAccentWidth: 1.35,
+    dropShadow: 'drop-shadow(0 1px 1px rgba(32,16,4,0.32))',
+  },
+  'high-contrast': {
+    whiteFill: '#ffffff',
+    whiteStroke: '#090b0f',
+    whiteAccent: '#090b0f',
+    blackFill: '#0e1116',
+    blackStroke: '#f8fafc',
+    blackAccent: '#f8fafc',
+    whiteOuterWidth: 2.05,
+    blackOuterWidth: 1.7,
+    whiteAccentWidth: 1.65,
+    blackAccentWidth: 1.5,
+  },
+};
 
 interface PieceIconProps {
   type: PieceType;
   color: PieceColor;
+  pieceStyle?: PieceStyleId;
   className?: string;
 }
 
 /**
- * Chess.com Neo / Classic estetiğinde sade, yüksek okunurluklu ve göz yormayan
+ * Chess.com Neo / Classic / Ahşap / Yüksek Kontrast estetiğinde sade, yüksek okunurluklu
  * yerel vektör satranç taşları (harici görsel bağımlılığı yoktur).
  */
-export function PieceIcon({ type, color, className }: PieceIconProps) {
+export function PieceIcon({
+  type,
+  color,
+  pieceStyle,
+  className,
+}: PieceIconProps) {
+  const contextStyle = useContext(PieceStyleContext);
+  const resolvedStyle = pieceStyle ?? contextStyle;
+  const palette = PIECE_STYLE_PALETTES[resolvedStyle] ?? PIECE_STYLE_PALETTES.neo;
+
   const isWhite = color === 'w';
-  const fill = isWhite ? '#f4f4f6' : '#23272e';
-  const stroke = isWhite ? '#1f2328' : '#a1a1aa';
-  const accent = isWhite ? '#1f2328' : '#a1a1aa';
-  const outerWidth = isWhite ? 1.6 : 1.45;
-  const accentWidth = isWhite ? 1.4 : 1.25;
+  const fill = isWhite ? palette.whiteFill : palette.blackFill;
+  const stroke = isWhite ? palette.whiteStroke : palette.blackStroke;
+  const accent = isWhite ? palette.whiteAccent : palette.blackAccent;
+  const outerWidth = isWhite ? palette.whiteOuterWidth : palette.blackOuterWidth;
+  const accentWidth = isWhite
+    ? palette.whiteAccentWidth
+    : palette.blackAccentWidth;
 
   return (
     <svg
       viewBox="0 0 45 45"
       className={className}
+      style={palette.dropShadow ? { filter: palette.dropShadow } : undefined}
       width="100%"
       height="100%"
       aria-hidden="true"

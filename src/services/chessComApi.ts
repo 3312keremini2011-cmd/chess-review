@@ -417,6 +417,62 @@ export async function fetchChessComMonthGames(
   return games;
 }
 
+export interface FetchRecentGamesOptions {
+  /** Zaten yüklenmiş arşiv listesi (verilmezse API'den çekilir) */
+  archives?: ReadonlyArray<ChessComArchiveEntry>;
+  timeClassFilter?: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  onProgress?: (collected: number, target: number) => void;
+}
+
+/**
+ * Seçilen Chess.com oyuncusunun en yeni aylardan geriye doğru son `targetCount` (2–1000)
+ * standart satranç (`rules === 'chess'`, PGN'li) maçını toplar.
+ */
+export async function fetchRecentChessComGames(
+  rawUsername: string,
+  targetCount: number,
+  options: FetchRecentGamesOptions = {}
+): Promise<ChessComGame[]> {
+  const safeTarget = Math.max(2, Math.min(1000, Math.round(targetCount)));
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeFilter = options.timeClassFilter ?? 'all';
+
+  const archiveList =
+    options.archives ??
+    (await fetchChessComArchives(rawUsername, options.signal, fetchImpl));
+
+  const collected: ChessComGame[] = [];
+  const seenIds = new Set<string>();
+
+  for (const archive of archiveList) {
+    if (options.signal?.aborted) {
+      throw new DOMException('İstek iptal edildi', 'AbortError');
+    }
+    if (collected.length >= safeTarget) break;
+
+    const monthGames = await fetchChessComMonthGames(
+      archive.url,
+      options.signal,
+      fetchImpl
+    );
+
+    for (const game of monthGames) {
+      if (game.rules !== 'chess' || !game.pgn) continue;
+      if (timeFilter !== 'all' && game.timeClass !== timeFilter) continue;
+      if (seenIds.has(game.id)) continue;
+      seenIds.add(game.id);
+      collected.push(game);
+      if (collected.length >= safeTarget) break;
+    }
+
+    options.onProgress?.(collected.length, safeTarget);
+  }
+
+  return collected;
+}
+
 export function loadRecentChessComSearches(): string[] {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];

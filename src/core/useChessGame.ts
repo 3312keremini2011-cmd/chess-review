@@ -12,6 +12,7 @@ import type {
   PositionEval,
   ReviewedMove,
   ReviewProgress,
+  SingleReviewDepth,
 } from '../types/review';
 import {
   applyMove,
@@ -25,7 +26,10 @@ import {
   START_FEN,
   type GameEndOverride,
 } from './chessRules';
-import { runGameReview } from '../engine/gameReview';
+import {
+  DEFAULT_SINGLE_REVIEW_DEPTH,
+  runGameReview,
+} from '../engine/gameReview';
 import { BADGE_META } from '../engine/badges';
 import { BotEngineController, type BotElo } from '../engine/botPlayer';
 import { detectOpening, type OpeningInfo } from '../engine/openingBook';
@@ -58,6 +62,7 @@ export interface UseChessGameOptions {
   initialResignedBy?: PieceColor | null;
   initialStartFen?: string;
   botConfig?: BotGameConfig | null;
+  autoQueenPromotion?: boolean;
   onMoveCommitted?: (moverColor: PieceColor) => void;
   onStateChange?: (state: {
     moves: RecordedMove[];
@@ -71,6 +76,7 @@ export function useChessGame(
   options?: UseChessGameOptions
 ) {
   const botConfig = options?.botConfig ?? null;
+  const autoQueenPromotion = Boolean(options?.autoQueenPromotion);
 
   const [startFen, setStartFen] = useState<string>(
     () => options?.initialStartFen ?? START_FEN
@@ -91,6 +97,9 @@ export function useChessGame(
   const [hintArrow, setHintArrow] = useState<BoardArrow | null>(null);
   const [hintLoading, setHintLoading] = useState(false);
 
+  const [reviewDepth, setReviewDepth] = useState<SingleReviewDepth>(
+    DEFAULT_SINGLE_REVIEW_DEPTH
+  );
   const [reviewProgress, setReviewProgress] = useState<ReviewProgress>({
     status: 'idle',
     current: 0,
@@ -105,6 +114,8 @@ export function useChessGame(
   const botAbortRef = useRef<AbortController | null>(null);
   const hintAbortRef = useRef<AbortController | null>(null);
   const botControllerRef = useRef<BotEngineController | null>(null);
+  const reviewDepthRef = useRef<SingleReviewDepth>(reviewDepth);
+  reviewDepthRef.current = reviewDepth;
   const onStateChangeRef = useRef(options?.onStateChange);
   onStateChangeRef.current = options?.onStateChange;
   const onMoveCommittedRef = useRef(options?.onMoveCommitted);
@@ -410,13 +421,24 @@ export function useChessGame(
       if (!controllableSides.includes(liveTurn)) return;
 
       if (isPromotionMove(currentFen, from, to)) {
+        if (autoQueenPromotion) {
+          commitLocalMove({ from, to, promotion: 'q' });
+          return;
+        }
         setPendingPromotion({ from, to, color: liveTurn });
         return;
       }
 
       commitLocalMove({ from, to });
     },
-    [interactive, controllableSides, currentFen, liveTurn, commitLocalMove]
+    [
+      interactive,
+      controllableSides,
+      currentFen,
+      liveTurn,
+      autoQueenPromotion,
+      commitLocalMove,
+    ]
   );
 
   const handleSelectPromotion = useCallback(
@@ -693,9 +715,16 @@ export function useChessGame(
   ]);
 
   const startReview = useCallback(
-    async (movesOverride?: RecordedMove[]) => {
+    async (
+      movesOverride?: RecordedMove[],
+      depthOverride?: SingleReviewDepth
+    ) => {
       const targetMoves = movesOverride ?? latestStateRef.current.moves;
       if (targetMoves.length === 0) return;
+
+      const targetDepth = depthOverride ?? reviewDepthRef.current;
+      setReviewDepth(targetDepth);
+      reviewDepthRef.current = targetDepth;
 
       reviewAbortRef.current?.abort();
       botAbortRef.current?.abort();
@@ -715,20 +744,35 @@ export function useChessGame(
       try {
         const result = await runGameReview({
           moves: targetMoves,
+          depth: targetDepth,
           signal: controller.signal,
           onProgress: setReviewProgress,
         });
-        setReviewResult(result);
-        setViewPly(1);
+        setReviewResult((prev) => {
+          if (!prev) {
+            setViewPly(1);
+          } else {
+            setViewPly((p) => Math.max(0, Math.min(targetMoves.length, p)));
+          }
+          return result;
+        });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           setReviewProgress({ status: 'idle', current: 0, total: 0 });
+          setReviewResult((existing) => {
+            if (existing && (existing.depth === 12 || existing.depth === 15)) {
+              setReviewDepth(existing.depth);
+              reviewDepthRef.current = existing.depth;
+            }
+            return existing;
+          });
           return;
         }
         setReviewProgress({
           status: 'error',
           current: 0,
           total: targetMoves.length + 1,
+          depth: targetDepth,
           error: err instanceof Error ? err.message : String(err),
         });
       } finally {
@@ -738,6 +782,26 @@ export function useChessGame(
       }
     },
     []
+  );
+
+  const selectReviewDepth = useCallback(
+    (nextDepth: SingleReviewDepth) => {
+      setReviewDepth(nextDepth);
+      reviewDepthRef.current = nextDepth;
+
+      const isCurrentlyAnalyzing =
+        reviewProgress.status === 'loading_engine' ||
+        reviewProgress.status === 'analyzing';
+
+      // Maç zaten analiz edildiyse veya başka derinlikte analiz sürüyorsa yeni derinlikle yeniden analiz başlat
+      if (
+        (reviewResult && reviewResult.depth !== nextDepth) ||
+        (isCurrentlyAnalyzing && reviewProgress.depth !== nextDepth)
+      ) {
+        void startReview(undefined, nextDepth);
+      }
+    },
+    [reviewProgress.depth, reviewProgress.status, reviewResult, startReview]
   );
 
   // Klavye ok tuşları ile hamleler arasında gezinme
@@ -814,6 +878,8 @@ export function useChessGame(
     handleNewGame,
     hydrateGame,
     isReviewMode,
+    reviewDepth,
+    selectReviewDepth,
     reviewProgress,
     reviewResult,
     activeReviewedMove,

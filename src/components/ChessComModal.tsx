@@ -1,11 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { PieceColor } from '../types/chess';
+import type { BatchGameInput } from '../types/review';
 import { parsePgnGame, type ParsedPgnGame } from '../core/chessRules';
 import {
   fetchChessComArchives,
   fetchChessComMonthGames,
   fetchChessComProfile,
   fetchChessComStats,
+  fetchRecentChessComGames,
   formatUnixDate,
   getChessComGameOutcome,
   loadRecentChessComSearches,
@@ -17,6 +19,7 @@ import {
   type ChessComStats,
 } from '../services/chessComApi';
 import { ModalDialog } from './ModalDialog';
+import { BatchReviewPanel } from './BatchReviewPanel';
 import { ExternalLinkIcon, SideSwatchIcon } from './Icons';
 
 interface ChessComModalProps {
@@ -66,6 +69,46 @@ export function ChessComModal({
   const [selectedArchiveUrl, setSelectedArchiveUrl] = useState('');
   const [games, setGames] = useState<ChessComGame[]>([]);
   const [timeFilter, setTimeFilter] = useState<string>('all');
+  const [activeTab, setActiveTab] = useState<'games' | 'batch'>('games');
+
+  const loadBatchGames = useCallback(
+    async (
+      count: number,
+      signal: AbortSignal,
+      onFetchProgress: (collected: number, target: number) => void
+    ): Promise<BatchGameInput[]> => {
+      if (!profile) return [];
+      const fetched = await fetchRecentChessComGames(profile.username, count, {
+        archives,
+        timeClassFilter: timeFilter,
+        signal,
+        onProgress: onFetchProgress,
+      });
+
+      return fetched
+        .filter((g) => Boolean(g.pgn))
+        .map((g) => {
+          const outcomeInfo = getChessComGameOutcome(g, profile.username);
+          const isWhite = outcomeInfo.userColor === 'w';
+          const opponent = isWhite ? g.black : g.white;
+          const self = isWhite ? g.white : g.black;
+          return {
+            id: g.id,
+            pgn: g.pgn!,
+            playerColor: outcomeInfo.userColor,
+            playerName: self.username,
+            opponentName: opponent.username,
+            playerElo: self.rating || undefined,
+            opponentElo: opponent.rating || undefined,
+            outcome: outcomeInfo.outcome,
+            timeControlLabel: TIME_CLASS_LABELS[g.timeClass] ?? g.timeClass,
+            playedAt: g.endTime * 1000,
+            source: 'chesscom' as const,
+          };
+        });
+    },
+    [profile, archives, timeFilter]
+  );
 
   useEffect(() => {
     if (!open || !defaultUsername) return;
@@ -99,6 +142,7 @@ export function ChessComModal({
     setError(null);
     setParseError(null);
     setTimeFilter('all');
+    setActiveTab('games');
 
     try {
       const [prof, st, arch] = await Promise.all([
@@ -362,133 +406,185 @@ export function ChessComModal({
               </div>
             )}
 
-            <div className="cc-games-toolbar">
-              <div className="cc-filter-group" role="group" aria-label="Süre filtresi">
-                {(['all', 'rapid', 'blitz', 'bullet', 'daily'] as const).map(
-                  (tc) => (
-                    <button
-                      key={tc}
-                      type="button"
-                      className={`chip-btn${timeFilter === tc ? ' active' : ''}`}
-                      aria-pressed={timeFilter === tc}
-                      onClick={() => setTimeFilter(tc)}
-                    >
-                      {TIME_CLASS_LABELS[tc]}
-                    </button>
-                  )
-                )}
-              </div>
-
-              {archives.length > 0 && (
-                <div className="cc-archive-picker">
-                  <label htmlFor={archiveSelectId} className="sr-only">
-                    Arşiv ayı
-                  </label>
-                  <select
-                    id={archiveSelectId}
-                    className="select-input"
-                    value={selectedArchiveUrl}
-                    onChange={(e) => void handleSelectArchive(e.target.value)}
-                  >
-                    {archives.slice(0, 24).map((a) => (
-                      <option key={a.url} value={a.url}>
-                        {a.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            <div className="modal-tabs" role="tablist" aria-label="Chess.com analiz sekmeleri">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'games'}
+                className="modal-tab-btn"
+                onClick={() => setActiveTab('games')}
+              >
+                Maç Geçmişi
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'batch'}
+                className="modal-tab-btn"
+                onClick={() => setActiveTab('batch')}
+              >
+                Toplu Analiz (2–1000 Maç)
+              </button>
             </div>
 
-            {parseError && (
-              <div className="field-error" role="alert">
-                {parseError}
+            {activeTab === 'games' ? (
+              <>
+                <div className="cc-games-toolbar">
+                  <div className="cc-filter-group" role="group" aria-label="Süre filtresi">
+                    {(['all', 'rapid', 'blitz', 'bullet', 'daily'] as const).map(
+                      (tc) => (
+                        <button
+                          key={tc}
+                          type="button"
+                          className={`chip-btn${timeFilter === tc ? ' active' : ''}`}
+                          aria-pressed={timeFilter === tc}
+                          onClick={() => setTimeFilter(tc)}
+                        >
+                          {TIME_CLASS_LABELS[tc]}
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  {archives.length > 0 && (
+                    <div className="cc-archive-picker">
+                      <label htmlFor={archiveSelectId} className="sr-only">
+                        Arşiv ayı
+                      </label>
+                      <select
+                        id={archiveSelectId}
+                        className="select-input"
+                        value={selectedArchiveUrl}
+                        onChange={(e) => void handleSelectArchive(e.target.value)}
+                      >
+                        {archives.slice(0, 24).map((a) => (
+                          <option key={a.url} value={a.url}>
+                            {a.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {parseError && (
+                  <div className="field-error" role="alert">
+                    {parseError}
+                  </div>
+                )}
+
+                <div className="cc-games-list">
+                  {gamesLoading ? (
+                    <div className="empty-state">Maçlar yükleniyor...</div>
+                  ) : filteredGames.length === 0 ? (
+                    <div className="empty-state">
+                      Bu ay ve filtrede kayıtlı maç bulunamadı.
+                    </div>
+                  ) : (
+                    filteredGames.slice(0, 40).map((game) => {
+                      const outcome = getChessComGameOutcome(
+                        game,
+                        profile.username
+                      );
+                      const isStandard = game.rules === 'chess';
+                      return (
+                        <div key={game.id} className="cc-game-row">
+                          <span
+                            className={`outcome-bar ${outcome.outcome}`}
+                            title={outcome.label}
+                            aria-label={outcome.label}
+                          />
+                          <div className="cc-game-info">
+                            <div className="cc-game-players">
+                              <span
+                                className={`cc-player-inline${
+                                  outcome.userColor === 'w' ? ' is-me' : ''
+                                }`}
+                              >
+                                <SideSwatchIcon color="w" size={12} />
+                                <span>{game.white.username}</span>
+                                <span className="muted">({game.white.rating})</span>
+                              </span>
+                              <span className="muted">vs</span>
+                              <span
+                                className={`cc-player-inline${
+                                  outcome.userColor === 'b' ? ' is-me' : ''
+                                }`}
+                              >
+                                <SideSwatchIcon color="b" size={12} />
+                                <span>{game.black.username}</span>
+                                <span className="muted">({game.black.rating})</span>
+                              </span>
+                            </div>
+                            <div className="cc-game-meta">
+                              <span className="tag-pill">
+                                {TIME_CLASS_LABELS[game.timeClass] ?? game.timeClass}
+                              </span>
+                              <span>{formatUnixDate(game.endTime)}</span>
+                              {game.accuracies?.white !== undefined &&
+                                game.accuracies?.black !== undefined && (
+                                  <span className="muted">
+                                    Doğruluk: %{game.accuracies.white.toFixed(0)} / %
+                                    {game.accuracies.black.toFixed(0)}
+                                  </span>
+                                )}
+                              {!isStandard && (
+                                <span className="tag-pill warn">{game.rules}</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="cc-game-actions">
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={!isStandard || !game.pgn}
+                              onClick={() => handleOpenGame(game, false)}
+                            >
+                              Aç
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              disabled={!isStandard || !game.pgn}
+                              onClick={() => handleOpenGame(game, true)}
+                            >
+                              Analiz Et
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="modal-stack">
+                <div className="cc-filter-group" role="group" aria-label="Toplu analiz süre filtresi">
+                  {(['all', 'rapid', 'blitz', 'bullet', 'daily'] as const).map(
+                    (tc) => (
+                      <button
+                        key={tc}
+                        type="button"
+                        className={`chip-btn${timeFilter === tc ? ' active' : ''}`}
+                        aria-pressed={timeFilter === tc}
+                        onClick={() => setTimeFilter(tc)}
+                      >
+                        {TIME_CLASS_LABELS[tc]}
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <BatchReviewPanel
+                  playerName={profile.username}
+                  loadGames={loadBatchGames}
+                  onOpenSingleReview={(parsed, perspective) => {
+                    onLoadGame(parsed, perspective, true);
+                    onClose();
+                  }}
+                />
               </div>
             )}
-
-            <div className="cc-games-list">
-              {gamesLoading ? (
-                <div className="empty-state">Maçlar yükleniyor...</div>
-              ) : filteredGames.length === 0 ? (
-                <div className="empty-state">
-                  Bu ay ve filtrede kayıtlı maç bulunamadı.
-                </div>
-              ) : (
-                filteredGames.slice(0, 40).map((game) => {
-                  const outcome = getChessComGameOutcome(
-                    game,
-                    profile.username
-                  );
-                  const isStandard = game.rules === 'chess';
-                  return (
-                    <div key={game.id} className="cc-game-row">
-                      <span
-                        className={`outcome-bar ${outcome.outcome}`}
-                        title={outcome.label}
-                        aria-label={outcome.label}
-                      />
-                      <div className="cc-game-info">
-                        <div className="cc-game-players">
-                          <span
-                            className={`cc-player-inline${
-                              outcome.userColor === 'w' ? ' is-me' : ''
-                            }`}
-                          >
-                            <SideSwatchIcon color="w" size={12} />
-                            <span>{game.white.username}</span>
-                            <span className="muted">({game.white.rating})</span>
-                          </span>
-                          <span className="muted">vs</span>
-                          <span
-                            className={`cc-player-inline${
-                              outcome.userColor === 'b' ? ' is-me' : ''
-                            }`}
-                          >
-                            <SideSwatchIcon color="b" size={12} />
-                            <span>{game.black.username}</span>
-                            <span className="muted">({game.black.rating})</span>
-                          </span>
-                        </div>
-                        <div className="cc-game-meta">
-                          <span className="tag-pill">
-                            {TIME_CLASS_LABELS[game.timeClass] ?? game.timeClass}
-                          </span>
-                          <span>{formatUnixDate(game.endTime)}</span>
-                          {game.accuracies?.white !== undefined &&
-                            game.accuracies?.black !== undefined && (
-                              <span className="muted">
-                                Doğruluk: %{game.accuracies.white.toFixed(0)} / %
-                                {game.accuracies.black.toFixed(0)}
-                              </span>
-                            )}
-                          {!isStandard && (
-                            <span className="tag-pill warn">{game.rules}</span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="cc-game-actions">
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={!isStandard || !game.pgn}
-                          onClick={() => handleOpenGame(game, false)}
-                        >
-                          Aç
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          disabled={!isStandard || !game.pgn}
-                          onClick={() => handleOpenGame(game, true)}
-                        >
-                          Analiz Et
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
           </>
         )}
       </div>

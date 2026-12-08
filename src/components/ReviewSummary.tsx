@@ -1,15 +1,23 @@
-import type { GameReviewResult, ReviewedMove } from '../types/review';
+import type {
+  GameReviewResult,
+  ReviewedMove,
+  SingleReviewDepth,
+} from '../types/review';
 import { BADGE_META, BADGE_ORDER } from '../engine/badges';
 import { formatEvalLabel } from '../engine/classification';
+import { SINGLE_REVIEW_DEPTHS } from '../engine/gameReview';
 import { BadgeIcon, DiamondSparkIcon, ReviewIcon } from './Icons';
 
 interface ReviewSummaryProps {
   review: GameReviewResult;
+  reviewDepth: SingleReviewDepth;
+  isReanalyzing?: boolean;
   activeReviewedMove: ReviewedMove | null;
   activePly?: number;
   coachComment?: string | null;
   activeTab: 'moves' | 'badges';
   onSelectTab: (tab: 'moves' | 'badges') => void;
+  onSelectDepth: (depth: SingleReviewDepth) => void;
   onSelectPly?: (ply: number) => void;
 }
 
@@ -160,11 +168,14 @@ export function ReviewBadgeBreakdown({
 
 export function ReviewSummary({
   review,
+  reviewDepth,
+  isReanalyzing = false,
   activeReviewedMove,
   activePly = 0,
   coachComment,
   activeTab,
   onSelectTab,
+  onSelectDepth,
   onSelectPly,
 }: ReviewSummaryProps) {
   const activeBadge = activeReviewedMove
@@ -184,6 +195,40 @@ export function ReviewSummary({
 
   return (
     <div className="review-summary">
+      {/* Derinlik Seçici (Hızlı 12 / Derin 15) — diğer derinliğe geçince anında yeniden analiz */}
+      <div className="review-depth-bar">
+        <span className="review-depth-label">
+          Derinlik
+          <span className="review-depth-active-tag mono">D{review.depth}</span>
+        </span>
+        <div
+          className="depth-selector depth-selector--compact"
+          role="group"
+          aria-label="Analiz derinliği"
+        >
+          {SINGLE_REVIEW_DEPTHS.map((opt) => {
+            const active = reviewDepth === opt.depth;
+            return (
+              <button
+                key={opt.depth}
+                type="button"
+                className={`depth-opt-btn${active ? ' active' : ''}`}
+                aria-pressed={active}
+                disabled={isReanalyzing && active}
+                onClick={() => onSelectDepth(opt.depth)}
+                title={
+                  review.depth !== opt.depth
+                    ? `Maçı ${opt.label} derinliğiyle yeniden analiz et`
+                    : `${opt.label} ile analiz edildi`
+                }
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Sabit yükseklikli Koç / Hamle Değerlendirme Kartı (sıfır sayfa kayması) */}
       <div
         key={isBrilliant ? `br-card-${activeReviewedMove.ply}` : 'std-card'}

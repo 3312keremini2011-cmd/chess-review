@@ -13,6 +13,7 @@ import {
   PgnIcon,
   PlayIcon,
   PuzzleIcon,
+  SettingsIcon,
   SoundOffIcon,
   SoundOnIcon,
   SunIcon,
@@ -31,6 +32,7 @@ interface TopNavProps {
   onSelectView: (view: 'play' | 'puzzles') => void;
   onOpenPgn: () => void;
   onOpenChessCom: () => void;
+  onOpenSettings: () => void;
   onOpenAccount: () => void;
   onChangeBoardTheme: (theme: BoardThemeId) => void;
   onChangeColorScheme: (scheme: ColorSchemePreference) => void;
@@ -42,9 +44,9 @@ interface TopNavProps {
 const BOARD_THEMES: ReadonlyArray<{ id: BoardThemeId; label: string }> = [
   { id: 'amber', label: 'Kehribar' },
   { id: 'classic', label: 'Yeşil' },
-  { id: 'wood', label: 'Ahşap' },
-  { id: 'ocean', label: 'Okyanus' },
-  { id: 'tournament', label: 'Turnuva' },
+  { id: 'wood', label: 'Kahverengi' },
+  { id: 'ocean', label: 'Mavi' },
+  { id: 'tournament', label: 'Koyu Gri' },
 ];
 
 export function TopNav({
@@ -59,6 +61,7 @@ export function TopNav({
   onSelectView,
   onOpenPgn,
   onOpenChessCom,
+  onOpenSettings,
   onOpenAccount,
   onChangeBoardTheme,
   onChangeColorScheme,
@@ -131,6 +134,17 @@ export function TopNav({
           >
             <ArchiveIcon size={17} />
             <span className="rail-nav-label">Chess.com</span>
+          </button>
+
+          <button
+            type="button"
+            className="rail-nav-btn"
+            onClick={onOpenSettings}
+            title="Ayarlar (Tahta, Taş Stili, Oynanış, Ses)"
+            aria-label="Ayarlar"
+          >
+            <SettingsIcon size={17} />
+            <span className="rail-nav-label">Ayarlar</span>
           </button>
         </div>
       </div>

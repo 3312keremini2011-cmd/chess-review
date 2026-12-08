@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Square } from 'chess.js';
 import type {
+  AppSettings,
   BoardThemeId,
   GameMetadata,
   PieceColor,
@@ -11,6 +12,7 @@ import type {
 import { CapturedBar } from './components/CapturedBar';
 import { ChessBoard, type BoardArrow } from './components/ChessBoard';
 import { EvalBar } from './components/EvalBar';
+import { PieceStyleContext } from './components/PieceIcon';
 import { PromotionDialog } from './components/PromotionDialog';
 import {
   SidePanel,
@@ -21,6 +23,7 @@ import { TopNav } from './components/TopNav';
 import { PgnModal } from './components/PgnModal';
 import { ChessComModal } from './components/ChessComModal';
 import { AccountModal } from './components/AccountModal';
+import { SettingsModal } from './components/SettingsModal';
 import { PuzzlePanel, type PuzzleStatus } from './components/PuzzlePanel';
 import {
   applyMove,
@@ -68,19 +71,21 @@ import {
   type TransportConnectionStatus,
 } from './extensions/transport';
 import {
-  isSoundEnabled,
   playGameEndSound,
   playMoveFeedback,
   setSoundEnabled,
 } from './audio/chessSounds';
 import {
+  DEFAULT_APP_SETTINGS,
+  loadAppSettings,
+  saveAppSettings,
+} from './services/settingsStore';
+import {
+  ensureInitialEloResetMigration,
   getCurrentUser,
-  loadBoardTheme,
-  loadShowCoordinates,
   recordGameForUser,
   recordPuzzleResultForUser,
-  saveBoardTheme,
-  saveShowCoordinates,
+  updateUserSettings,
   type UserProfile,
 } from './services/userStore';
 import { CHESS_PUZZLES } from './data/puzzles';
@@ -156,6 +161,7 @@ export function App() {
   const supabaseConfigured = useMemo(() => isSupabaseConfigured(), []);
   const initialRef = useRef<InitialBootstrap | null>(null);
   if (!initialRef.current) {
+    ensureInitialEloResetMigration();
     initialRef.current = bootstrapInitialSession(
       supabaseConfigured,
       supabaseConfigError
@@ -171,12 +177,11 @@ export function App() {
     systemScheme,
     setPreference: setColorScheme,
   } = useColorScheme();
-  const [boardTheme, setBoardTheme] = useState<BoardThemeId>(() =>
-    loadBoardTheme()
-  );
-  const [showCoordinates, setShowCoordinates] = useState<boolean>(() =>
-    loadShowCoordinates()
-  );
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const loaded = loadAppSettings(getCurrentUser()?.settings);
+    setSoundEnabled(loaded.soundEnabled);
+    return loaded;
+  });
   const [boardFlipped, setBoardFlipped] = useState(false);
 
   const [pgnModalOpen, setPgnModalOpen] = useState(false);
@@ -185,6 +190,7 @@ export function App() {
     string | undefined
   >(undefined);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
   // Oyun modu & süre & üst veri durumları
   const [onlineMeta, setOnlineMeta] = useState<OnlineMeta | null>(
@@ -221,9 +227,6 @@ export function App() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [envWarning, setEnvWarning] = useState<string | null>(
     () => initial.warning
-  );
-  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() =>
-    isSoundEnabled()
   );
 
   // Satranç saati (ms)
@@ -423,6 +426,7 @@ export function App() {
     initialMoves: initial.initialMoves,
     initialResignedBy: initial.initialResignedBy,
     botConfig: activeBotConfig,
+    autoQueenPromotion: settings.autoQueenPromotion,
     onMoveCommitted: handleMoveCommitted,
     onStateChange: handleStateChange,
   });
@@ -610,23 +614,57 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleToggleSound = useCallback(() => {
-    setSoundEnabledState((prev) => {
-      const next = !prev;
-      setSoundEnabled(next);
+  const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next: AppSettings = { ...prev, ...patch };
+      saveAppSettings(next);
+      const activeUser = userProfileRef.current;
+      if (activeUser) {
+        const updatedProfile = updateUserSettings(activeUser.id, next);
+        if (updatedProfile) {
+          setUser(updatedProfile);
+        }
+      }
       return next;
     });
   }, []);
 
-  const handleChangeBoardTheme = useCallback((theme: BoardThemeId) => {
-    setBoardTheme(theme);
-    saveBoardTheme(theme);
+  const handleResetSettings = useCallback(() => {
+    handleUpdateSettings({ ...DEFAULT_APP_SETTINGS });
+  }, [handleUpdateSettings]);
+
+  const handleToggleSound = useCallback(() => {
+    setSettings((prev) => {
+      const next: AppSettings = { ...prev, soundEnabled: !prev.soundEnabled };
+      saveAppSettings(next);
+      const activeUser = userProfileRef.current;
+      if (activeUser) {
+        const updatedProfile = updateUserSettings(activeUser.id, next);
+        if (updatedProfile) setUser(updatedProfile);
+      }
+      return next;
+    });
   }, []);
 
+  const handleChangeBoardTheme = useCallback(
+    (boardTheme: BoardThemeId) => {
+      handleUpdateSettings({ boardTheme });
+    },
+    [handleUpdateSettings]
+  );
+
   const handleToggleCoordinates = useCallback(() => {
-    setShowCoordinates((prev) => {
-      const next = !prev;
-      saveShowCoordinates(next);
+    setSettings((prev) => {
+      const next: AppSettings = {
+        ...prev,
+        showCoordinates: !prev.showCoordinates,
+      };
+      saveAppSettings(next);
+      const activeUser = userProfileRef.current;
+      if (activeUser) {
+        const updatedProfile = updateUserSettings(activeUser.id, next);
+        if (updatedProfile) setUser(updatedProfile);
+      }
       return next;
     });
   }, []);
@@ -1064,12 +1102,16 @@ export function App() {
     (from: Square, to: Square) => {
       if (puzzleStatus === 'solved') return;
       if (isPromotionMove(puzzleFen, from, to)) {
+        if (settings.autoQueenPromotion) {
+          applyPuzzleAttempt(from, to, 'q');
+          return;
+        }
         setPuzzlePendingPromo({ from, to, color: getTurn(puzzleFen) });
         return;
       }
       applyPuzzleAttempt(from, to);
     },
-    [puzzleFen, puzzleStatus, applyPuzzleAttempt]
+    [puzzleFen, puzzleStatus, settings.autoQueenPromotion, applyPuzzleAttempt]
   );
 
   const handlePuzzleHint = useCallback(() => {
@@ -1220,358 +1262,388 @@ export function App() {
   const bottomProps = getPlayerStripProps(bottomColor);
 
   return (
-    <div className="app-shell" data-board-theme={boardTheme}>
-      <TopNav
-        activeView={activeView}
-        user={user}
-        activeRatingCategory={tcConfig.category}
-        boardTheme={boardTheme}
-        colorScheme={colorScheme}
-        systemScheme={systemScheme}
-        showCoordinates={showCoordinates}
-        soundEnabled={soundEnabled}
-        onSelectView={(v) => {
-          setActiveView(v);
-          setBoardFlipped(false);
-        }}
-        onOpenPgn={() => setPgnModalOpen(true)}
-        onOpenChessCom={() => {
-          setChessComDefaultUser(user?.chessComUsername);
-          setChessComModalOpen(true);
-        }}
-        onOpenAccount={() => setAccountModalOpen(true)}
-        onChangeBoardTheme={handleChangeBoardTheme}
-        onChangeColorScheme={setColorScheme}
-        onToggleCoordinates={handleToggleCoordinates}
-        onToggleSound={handleToggleSound}
-        onFlipBoard={() => setBoardFlipped((v) => !v)}
-      />
+    <PieceStyleContext.Provider value={settings.pieceStyle}>
+      <div className="app-shell" data-board-theme={settings.boardTheme}>
+        <TopNav
+          activeView={activeView}
+          user={user}
+          activeRatingCategory={tcConfig.category}
+          boardTheme={settings.boardTheme}
+          colorScheme={colorScheme}
+          systemScheme={systemScheme}
+          showCoordinates={settings.showCoordinates}
+          soundEnabled={settings.soundEnabled}
+          onSelectView={(v) => {
+            setActiveView(v);
+            setBoardFlipped(false);
+          }}
+          onOpenPgn={() => setPgnModalOpen(true)}
+          onOpenChessCom={() => {
+            setChessComDefaultUser(user?.chessComUsername);
+            setChessComModalOpen(true);
+          }}
+          onOpenSettings={() => setSettingsModalOpen(true)}
+          onOpenAccount={() => setAccountModalOpen(true)}
+          onChangeBoardTheme={handleChangeBoardTheme}
+          onChangeColorScheme={setColorScheme}
+          onToggleCoordinates={handleToggleCoordinates}
+          onToggleSound={handleToggleSound}
+          onFlipBoard={() => setBoardFlipped((v) => !v)}
+        />
 
-      <main className={`workspace${showEvalBar ? '' : ' no-eval'}`}>
-        {showEvalBar && (
-          <EvalBar
-            evaluation={game.activeEvaluation}
-            orientation={boardOrientation}
-          />
-        )}
-
-        <section className="board-column" aria-label="Satranç alanı">
-          {activeView === 'play' ? (
-            <>
-              <CapturedBar
-                label={topProps.label}
-                color={topColor}
-                rating={topProps.rating}
-                title={topProps.title}
-                eloDelta={topProps.eloDelta}
-                clockMs={clocks ? clocks[topColor] : null}
-                isTurn={
-                  game.gameResult.status === 'playing' &&
-                  game.displayedTurn === topColor
-                }
-                capturedPieces={
-                  topColor === 'w'
-                    ? game.material.capturedByWhite
-                    : game.material.capturedByBlack
-                }
-                advantage={
-                  topColor === 'w'
-                    ? Math.max(0, game.material.whiteAdvantage)
-                    : Math.max(0, -game.material.whiteAdvantage)
-                }
-              />
-
-              <ChessBoard
-                fen={game.displayedFen}
-                interactive={game.interactive}
-                controllableSides={game.controllableSides}
-                orientation={boardOrientation}
-                showCoordinates={showCoordinates}
-                lastMove={game.displayedLastMove}
-                bestMoveArrow={game.bestMoveArrow}
-                hintArrow={game.hintArrow}
-                moveBadge={game.moveBadgeOverlay}
-                onMoveAttempt={game.handleMoveAttempt}
-              />
-
-              <CapturedBar
-                label={bottomProps.label}
-                color={bottomColor}
-                rating={bottomProps.rating}
-                title={bottomProps.title}
-                eloDelta={bottomProps.eloDelta}
-                clockMs={clocks ? clocks[bottomColor] : null}
-                isTurn={
-                  game.gameResult.status === 'playing' &&
-                  game.displayedTurn === bottomColor
-                }
-                capturedPieces={
-                  bottomColor === 'w'
-                    ? game.material.capturedByWhite
-                    : game.material.capturedByBlack
-                }
-                advantage={
-                  bottomColor === 'w'
-                    ? Math.max(0, game.material.whiteAdvantage)
-                    : Math.max(0, -game.material.whiteAdvantage)
-                }
-              />
-
-              {/* Mobil / Tablet Ergonomik Hamle Gezinme Çubuğu — tahtanın hemen altında */}
-              <div
-                className="mobile-move-dock"
-                role="group"
-                aria-label="Hızlı hamle gezinme"
-              >
-                <button
-                  type="button"
-                  className="btn btn-nav mobile-nav-btn"
-                  onClick={() => game.setViewPly(0)}
-                  disabled={game.moves.length === 0 || game.viewPly <= 0}
-                  aria-label="İlk konuma git"
-                  title="Başlangıç"
-                >
-                  <FirstMoveIcon size={17} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-nav mobile-nav-btn mobile-nav-step"
-                  onClick={() => game.setViewPly(Math.max(0, game.viewPly - 1))}
-                  disabled={game.moves.length === 0 || game.viewPly <= 0}
-                  aria-label="Önceki hamle"
-                  title="Önceki hamle"
-                >
-                  <PrevMoveIcon size={19} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-nav mobile-nav-btn mobile-nav-step"
-                  onClick={() =>
-                    game.setViewPly(
-                      Math.min(game.moves.length, game.viewPly + 1)
-                    )
-                  }
-                  disabled={
-                    game.moves.length === 0 ||
-                    game.viewPly >= game.moves.length
-                  }
-                  aria-label="Sonraki hamle"
-                  title="Sonraki hamle"
-                >
-                  <NextMoveIcon size={19} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-nav mobile-nav-btn"
-                  onClick={() => game.setViewPly(game.moves.length)}
-                  disabled={
-                    game.moves.length === 0 ||
-                    game.viewPly >= game.moves.length
-                  }
-                  aria-label="Son hamleye git"
-                  title="Son hamle"
-                >
-                  <LastMoveIcon size={17} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-nav mobile-nav-btn"
-                  onClick={() => setBoardFlipped((v) => !v)}
-                  aria-label="Tahtayı çevir"
-                  title="Tahtayı çevir"
-                >
-                  <FlipIcon size={16} />
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <CapturedBar
-                label={topColor === 'w' ? 'Beyaz' : 'Siyah'}
-                color={topColor}
-                isTurn={puzzleStatus !== 'solved' && puzzleTurn === topColor}
-                capturedPieces={
-                  topColor === 'w'
-                    ? puzzleMaterial.capturedByWhite
-                    : puzzleMaterial.capturedByBlack
-                }
-                advantage={
-                  topColor === 'w'
-                    ? Math.max(0, puzzleMaterial.whiteAdvantage)
-                    : Math.max(0, -puzzleMaterial.whiteAdvantage)
-                }
-              />
-
-              <ChessBoard
-                fen={puzzleFen}
-                interactive={puzzleStatus !== 'solved'}
-                controllableSides={[puzzlePlayerColor]}
-                orientation={boardOrientation}
-                showCoordinates={showCoordinates}
-                lastMove={puzzleLastMove}
-                hintArrow={puzzleHintArrow}
-                onMoveAttempt={handlePuzzleMoveAttempt}
-              />
-
-              <CapturedBar
-                label={
-                  bottomColor === puzzlePlayerColor
-                    ? `${user?.displayName ?? 'Sen'} (${bottomColor === 'w' ? 'Beyaz' : 'Siyah'})`
-                    : bottomColor === 'w'
-                      ? 'Beyaz'
-                      : 'Siyah'
-                }
-                color={bottomColor}
-                rating={
-                  bottomColor === puzzlePlayerColor
-                    ? (user?.ratings.puzzle ?? puzzleGuestElo)
-                    : currentPuzzle.rating
-                }
-                isTurn={puzzleStatus !== 'solved' && puzzleTurn === bottomColor}
-                capturedPieces={
-                  bottomColor === 'w'
-                    ? puzzleMaterial.capturedByWhite
-                    : puzzleMaterial.capturedByBlack
-                }
-                advantage={
-                  bottomColor === 'w'
-                    ? Math.max(0, puzzleMaterial.whiteAdvantage)
-                    : Math.max(0, -puzzleMaterial.whiteAdvantage)
-                }
-              />
-            </>
+        <main className={`workspace${showEvalBar ? '' : ' no-eval'}`}>
+          {showEvalBar && (
+            <EvalBar
+              evaluation={game.activeEvaluation}
+              orientation={boardOrientation}
+            />
           )}
-        </section>
 
-        {activeView === 'play' ? (
-          <SidePanel
-            gameMode={gameMode}
-            supabaseConfigured={supabaseConfigured}
-            envWarning={envWarning}
-            onlineRoom={onlineRoomInfo}
-            botInfo={botPanelInfo}
-            timeControlId={timeControlId}
-            onlineRated={onlineRated}
-            gameMetadata={gameMetadata}
-            detectedOpening={game.detectedOpening}
-            turn={game.liveTurn}
-            resignSide={game.resignSide}
-            gameResult={game.gameResult}
-            moves={game.moves}
-            activePly={game.viewPly}
-            isReviewMode={game.isReviewMode}
-            reviewProgress={game.reviewProgress}
-            reviewResult={game.reviewResult}
-            activeReviewedMove={game.activeReviewedMove}
-            coachComment={game.coachComment}
-            hintLoading={game.hintLoading}
-            incomingDrawOffer={incomingDrawOffer}
-            outgoingDrawOffer={outgoingDrawOffer}
-            incomingRematchOffer={incomingRematchOffer}
-            outgoingRematchOffer={outgoingRematchOffer}
-            chatMessages={chatMessages}
-            onChangeTimeControl={handleChangeTimeControl}
-            onToggleOnlineRated={() => setOnlineRated((v) => !v)}
-            onSelectLocalMode={switchToLocalMode}
-            onSelectBotMode={switchToBotMode}
-            onChangeBotElo={handleChangeBotElo}
-            onChangeBotSide={handleChangeBotSide}
-            onCreateRoom={handleCreateRoom}
-            onJoinRoom={handleJoinRoom}
-            onRetryConnection={handleRetryConnection}
-            onLeaveRoom={switchToLocalMode}
-            onSelectPly={game.setViewPly}
-            onStartReview={() => void game.startReview()}
-            onCancelReview={game.cancelReview}
-            onTakeback={game.handleTakeback}
-            onRequestHint={() => void game.requestHint()}
-            onOfferDraw={handleOfferDraw}
-            onRespondDraw={handleRespondDraw}
-            onOfferRematch={handleOfferRematch}
-            onAcceptRematch={handleAcceptRematch}
-            onSendChat={handleSendChat}
-            onResign={game.handleResign}
-            onNewGame={handleNewGame}
-            onOpenPgn={() => setPgnModalOpen(true)}
-          />
-        ) : (
-          <PuzzlePanel
-            puzzle={currentPuzzle}
-            puzzleIndex={puzzleIdx}
-            totalPuzzles={CHESS_PUZZLES.length}
-            puzzleElo={user?.ratings.puzzle ?? puzzleGuestElo}
-            puzzleStreak={user?.stats.puzzleStreak ?? puzzleGuestStreak}
-            lastEloDelta={puzzleEloDelta}
-            status={puzzleStatus}
-            showHintText={puzzleShowHintText}
-            turnColor={puzzlePlayerColor}
-            onRequestHint={handlePuzzleHint}
-            onShowSolution={handlePuzzleShowSolution}
-            onRetry={() => loadPuzzleAt(puzzleIdx)}
-            onNextPuzzle={() => loadPuzzleAt(puzzleIdx + 1)}
-            onPrevPuzzle={() => loadPuzzleAt(puzzleIdx - 1)}
-            onBackToPlay={() => setActiveView('play')}
-          />
-        )}
-      </main>
+          <section className="board-column" aria-label="Satranç alanı">
+            {activeView === 'play' ? (
+              <>
+                <CapturedBar
+                  label={topProps.label}
+                  color={topColor}
+                  rating={topProps.rating}
+                  title={topProps.title}
+                  eloDelta={topProps.eloDelta}
+                  clockMs={clocks ? clocks[topColor] : null}
+                  isTurn={
+                    game.gameResult.status === 'playing' &&
+                    game.displayedTurn === topColor
+                  }
+                  capturedPieces={
+                    topColor === 'w'
+                      ? game.material.capturedByWhite
+                      : game.material.capturedByBlack
+                  }
+                  advantage={
+                    topColor === 'w'
+                      ? Math.max(0, game.material.whiteAdvantage)
+                      : Math.max(0, -game.material.whiteAdvantage)
+                  }
+                />
 
-      <PromotionDialog
-        open={
-          game.pendingPromotion !== null || puzzlePendingPromo !== null
-        }
-        color={
-          game.pendingPromotion?.color ?? puzzlePendingPromo?.color ?? 'w'
-        }
-        onSelect={(piece) => {
-          if (puzzlePendingPromo) {
-            const { from, to } = puzzlePendingPromo;
-            setPuzzlePendingPromo(null);
-            applyPuzzleAttempt(from, to, piece);
-          } else {
-            game.handleSelectPromotion(piece);
+                <ChessBoard
+                  fen={game.displayedFen}
+                  interactive={game.interactive}
+                  controllableSides={game.controllableSides}
+                  orientation={boardOrientation}
+                  showCoordinates={settings.showCoordinates}
+                  showLegalMoves={settings.showLegalMoves}
+                  highlightLastMove={settings.highlightLastMove}
+                  animationSpeed={settings.animationSpeed}
+                  pieceStyle={settings.pieceStyle}
+                  lastMove={game.displayedLastMove}
+                  bestMoveArrow={game.bestMoveArrow}
+                  hintArrow={game.hintArrow}
+                  moveBadge={game.moveBadgeOverlay}
+                  onMoveAttempt={game.handleMoveAttempt}
+                />
+
+                <CapturedBar
+                  label={bottomProps.label}
+                  color={bottomColor}
+                  rating={bottomProps.rating}
+                  title={bottomProps.title}
+                  eloDelta={bottomProps.eloDelta}
+                  clockMs={clocks ? clocks[bottomColor] : null}
+                  isTurn={
+                    game.gameResult.status === 'playing' &&
+                    game.displayedTurn === bottomColor
+                  }
+                  capturedPieces={
+                    bottomColor === 'w'
+                      ? game.material.capturedByWhite
+                      : game.material.capturedByBlack
+                  }
+                  advantage={
+                    bottomColor === 'w'
+                      ? Math.max(0, game.material.whiteAdvantage)
+                      : Math.max(0, -game.material.whiteAdvantage)
+                  }
+                />
+
+                {/* Mobil / Tablet Ergonomik Hamle Gezinme Çubuğu — tahtanın hemen altında */}
+                <div
+                  className="mobile-move-dock"
+                  role="group"
+                  aria-label="Hızlı hamle gezinme"
+                >
+                  <button
+                    type="button"
+                    className="btn btn-nav mobile-nav-btn"
+                    onClick={() => game.setViewPly(0)}
+                    disabled={game.moves.length === 0 || game.viewPly <= 0}
+                    aria-label="İlk konuma git"
+                    title="Başlangıç"
+                  >
+                    <FirstMoveIcon size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-nav mobile-nav-btn mobile-nav-step"
+                    onClick={() => game.setViewPly(Math.max(0, game.viewPly - 1))}
+                    disabled={game.moves.length === 0 || game.viewPly <= 0}
+                    aria-label="Önceki hamle"
+                    title="Önceki hamle"
+                  >
+                    <PrevMoveIcon size={19} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-nav mobile-nav-btn mobile-nav-step"
+                    onClick={() =>
+                      game.setViewPly(
+                        Math.min(game.moves.length, game.viewPly + 1)
+                      )
+                    }
+                    disabled={
+                      game.moves.length === 0 ||
+                      game.viewPly >= game.moves.length
+                    }
+                    aria-label="Sonraki hamle"
+                    title="Sonraki hamle"
+                  >
+                    <NextMoveIcon size={19} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-nav mobile-nav-btn"
+                    onClick={() => game.setViewPly(game.moves.length)}
+                    disabled={
+                      game.moves.length === 0 ||
+                      game.viewPly >= game.moves.length
+                    }
+                    aria-label="Son hamleye git"
+                    title="Son hamle"
+                  >
+                    <LastMoveIcon size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-nav mobile-nav-btn"
+                    onClick={() => setBoardFlipped((v) => !v)}
+                    aria-label="Tahtayı çevir"
+                    title="Tahtayı çevir"
+                  >
+                    <FlipIcon size={16} />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <CapturedBar
+                  label={topColor === 'w' ? 'Beyaz' : 'Siyah'}
+                  color={topColor}
+                  isTurn={puzzleStatus !== 'solved' && puzzleTurn === topColor}
+                  capturedPieces={
+                    topColor === 'w'
+                      ? puzzleMaterial.capturedByWhite
+                      : puzzleMaterial.capturedByBlack
+                  }
+                  advantage={
+                    topColor === 'w'
+                      ? Math.max(0, puzzleMaterial.whiteAdvantage)
+                      : Math.max(0, -puzzleMaterial.whiteAdvantage)
+                  }
+                />
+
+                <ChessBoard
+                  fen={puzzleFen}
+                  interactive={puzzleStatus !== 'solved'}
+                  controllableSides={[puzzlePlayerColor]}
+                  orientation={boardOrientation}
+                  showCoordinates={settings.showCoordinates}
+                  showLegalMoves={settings.showLegalMoves}
+                  highlightLastMove={settings.highlightLastMove}
+                  animationSpeed={settings.animationSpeed}
+                  pieceStyle={settings.pieceStyle}
+                  lastMove={puzzleLastMove}
+                  hintArrow={puzzleHintArrow}
+                  onMoveAttempt={handlePuzzleMoveAttempt}
+                />
+
+                <CapturedBar
+                  label={
+                    bottomColor === puzzlePlayerColor
+                      ? `${user?.displayName ?? 'Sen'} (${bottomColor === 'w' ? 'Beyaz' : 'Siyah'})`
+                      : bottomColor === 'w'
+                        ? 'Beyaz'
+                        : 'Siyah'
+                  }
+                  color={bottomColor}
+                  rating={
+                    bottomColor === puzzlePlayerColor
+                      ? (user?.ratings.puzzle ?? puzzleGuestElo)
+                      : currentPuzzle.rating
+                  }
+                  isTurn={puzzleStatus !== 'solved' && puzzleTurn === bottomColor}
+                  capturedPieces={
+                    bottomColor === 'w'
+                      ? puzzleMaterial.capturedByWhite
+                      : puzzleMaterial.capturedByBlack
+                  }
+                  advantage={
+                    bottomColor === 'w'
+                      ? Math.max(0, puzzleMaterial.whiteAdvantage)
+                      : Math.max(0, -puzzleMaterial.whiteAdvantage)
+                  }
+                />
+              </>
+            )}
+          </section>
+
+          {activeView === 'play' ? (
+            <SidePanel
+              gameMode={gameMode}
+              supabaseConfigured={supabaseConfigured}
+              envWarning={envWarning}
+              onlineRoom={onlineRoomInfo}
+              botInfo={botPanelInfo}
+              timeControlId={timeControlId}
+              onlineRated={onlineRated}
+              gameMetadata={gameMetadata}
+              detectedOpening={game.detectedOpening}
+              turn={game.liveTurn}
+              resignSide={game.resignSide}
+              gameResult={game.gameResult}
+              moves={game.moves}
+              activePly={game.viewPly}
+              isReviewMode={game.isReviewMode}
+              reviewDepth={game.reviewDepth}
+              reviewProgress={game.reviewProgress}
+              reviewResult={game.reviewResult}
+              activeReviewedMove={game.activeReviewedMove}
+              coachComment={game.coachComment}
+              hintLoading={game.hintLoading}
+              incomingDrawOffer={incomingDrawOffer}
+              outgoingDrawOffer={outgoingDrawOffer}
+              incomingRematchOffer={incomingRematchOffer}
+              outgoingRematchOffer={outgoingRematchOffer}
+              chatMessages={chatMessages}
+              onChangeTimeControl={handleChangeTimeControl}
+              onToggleOnlineRated={() => setOnlineRated((v) => !v)}
+              onSelectLocalMode={switchToLocalMode}
+              onSelectBotMode={switchToBotMode}
+              onChangeBotElo={handleChangeBotElo}
+              onChangeBotSide={handleChangeBotSide}
+              onCreateRoom={handleCreateRoom}
+              onJoinRoom={handleJoinRoom}
+              onRetryConnection={handleRetryConnection}
+              onLeaveRoom={switchToLocalMode}
+              onSelectPly={game.setViewPly}
+              onSelectReviewDepth={game.selectReviewDepth}
+              onStartReview={() => void game.startReview()}
+              onCancelReview={game.cancelReview}
+              onTakeback={game.handleTakeback}
+              onRequestHint={() => void game.requestHint()}
+              onOfferDraw={handleOfferDraw}
+              onRespondDraw={handleRespondDraw}
+              onOfferRematch={handleOfferRematch}
+              onAcceptRematch={handleAcceptRematch}
+              onSendChat={handleSendChat}
+              onResign={game.handleResign}
+              onNewGame={handleNewGame}
+              onOpenPgn={() => setPgnModalOpen(true)}
+            />
+          ) : (
+            <PuzzlePanel
+              puzzle={currentPuzzle}
+              puzzleIndex={puzzleIdx}
+              totalPuzzles={CHESS_PUZZLES.length}
+              puzzleElo={user?.ratings.puzzle ?? puzzleGuestElo}
+              puzzleStreak={user?.stats.puzzleStreak ?? puzzleGuestStreak}
+              lastEloDelta={puzzleEloDelta}
+              status={puzzleStatus}
+              showHintText={puzzleShowHintText}
+              turnColor={puzzlePlayerColor}
+              onRequestHint={handlePuzzleHint}
+              onShowSolution={handlePuzzleShowSolution}
+              onRetry={() => loadPuzzleAt(puzzleIdx)}
+              onNextPuzzle={() => loadPuzzleAt(puzzleIdx + 1)}
+              onPrevPuzzle={() => loadPuzzleAt(puzzleIdx - 1)}
+              onBackToPlay={() => setActiveView('play')}
+            />
+          )}
+        </main>
+
+        <PromotionDialog
+          open={
+            game.pendingPromotion !== null || puzzlePendingPromo !== null
           }
-        }}
-        onCancel={() => {
-          setPuzzlePendingPromo(null);
-          game.handleCancelPromotion();
-        }}
-      />
+          color={
+            game.pendingPromotion?.color ?? puzzlePendingPromo?.color ?? 'w'
+          }
+          onSelect={(piece) => {
+            if (puzzlePendingPromo) {
+              const { from, to } = puzzlePendingPromo;
+              setPuzzlePendingPromo(null);
+              applyPuzzleAttempt(from, to, piece);
+            } else {
+              game.handleSelectPromotion(piece);
+            }
+          }}
+          onCancel={() => {
+            setPuzzlePendingPromo(null);
+            game.handleCancelPromotion();
+          }}
+        />
 
-      <PgnModal
-        open={pgnModalOpen}
-        currentPgn={currentExportPgn}
-        currentFen={game.displayedFen}
-        hasMoves={game.moves.length > 0}
-        onClose={() => setPgnModalOpen(false)}
-        onImportPgn={(parsed, autoReview) =>
-          handleLoadExternalGame(parsed, 'w', autoReview)
-        }
-        onImportFen={handleImportFen}
-      />
+        <PgnModal
+          open={pgnModalOpen}
+          currentPgn={currentExportPgn}
+          currentFen={game.displayedFen}
+          hasMoves={game.moves.length > 0}
+          onClose={() => setPgnModalOpen(false)}
+          onImportPgn={(parsed, autoReview) =>
+            handleLoadExternalGame(parsed, 'w', autoReview)
+          }
+          onImportFen={handleImportFen}
+        />
 
-      <ChessComModal
-        open={chessComModalOpen}
-        defaultUsername={chessComDefaultUser}
-        onClose={() => setChessComModalOpen(false)}
-        onLoadGame={(parsed, perspective, autoReview) =>
-          handleLoadExternalGame(parsed, perspective, autoReview)
-        }
-      />
+        <ChessComModal
+          open={chessComModalOpen}
+          defaultUsername={chessComDefaultUser}
+          onClose={() => setChessComModalOpen(false)}
+          onLoadGame={(parsed, perspective, autoReview) =>
+            handleLoadExternalGame(parsed, perspective, autoReview)
+          }
+        />
 
-      <AccountModal
-        open={accountModalOpen}
-        user={user}
-        onClose={() => setAccountModalOpen(false)}
-        onUserChange={(nextUser) => setUser(nextUser)}
-        onOpenChessComUser={(ccUser) => {
-          setChessComDefaultUser(ccUser);
-          setChessComModalOpen(true);
-        }}
-        onLoadSavedGame={(parsed, perspective, autoReview) =>
-          handleLoadExternalGame(parsed, perspective, autoReview)
-        }
-      />
-    </div>
+        <AccountModal
+          open={accountModalOpen}
+          user={user}
+          onClose={() => setAccountModalOpen(false)}
+          onUserChange={(nextUser) => {
+            setUser(nextUser);
+            if (nextUser?.settings) {
+              const merged = loadAppSettings(nextUser.settings);
+              saveAppSettings(merged);
+              setSettings(merged);
+            }
+          }}
+          onOpenChessComUser={(ccUser) => {
+            setChessComDefaultUser(ccUser);
+            setChessComModalOpen(true);
+          }}
+          onLoadSavedGame={(parsed, perspective, autoReview) =>
+            handleLoadExternalGame(parsed, perspective, autoReview)
+          }
+        />
+
+        <SettingsModal
+          open={settingsModalOpen}
+          settings={settings}
+          colorScheme={colorScheme}
+          onClose={() => setSettingsModalOpen(false)}
+          onUpdateSettings={handleUpdateSettings}
+          onResetSettings={handleResetSettings}
+          onChangeColorScheme={setColorScheme}
+        />
+      </div>
+    </PieceStyleContext.Provider>
   );
 }
 

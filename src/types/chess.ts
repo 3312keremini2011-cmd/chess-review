@@ -82,7 +82,22 @@ export interface TimeControlConfig {
 
 export type BoardThemeId = 'amber' | 'classic' | 'wood' | 'ocean' | 'tournament';
 
+export type PieceStyleId = 'neo' | 'classic' | 'wood' | 'high-contrast';
+
+export type AnimationSpeed = 'off' | 'fast' | 'normal';
+
 export type ColorSchemePreference = 'auto' | 'light' | 'dark';
+
+export interface AppSettings {
+  boardTheme: BoardThemeId;
+  pieceStyle: PieceStyleId;
+  showCoordinates: boolean;
+  showLegalMoves: boolean;
+  highlightLastMove: boolean;
+  animationSpeed: AnimationSpeed;
+  autoQueenPromotion: boolean;
+  soundEnabled: boolean;
+}
 
 export interface GameMetadata {
   whiteName?: string;
