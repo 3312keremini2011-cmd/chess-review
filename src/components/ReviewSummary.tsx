@@ -3,10 +3,11 @@ import type {
   ReviewedMove,
   SingleReviewDepth,
 } from '../types/review';
+import type { CoachFeedback } from '../extensions/coach';
 import { BADGE_META, BADGE_ORDER } from '../engine/badges';
-import { formatEvalLabel } from '../engine/classification';
 import { SINGLE_REVIEW_DEPTHS } from '../engine/gameReview';
-import { BadgeIcon, DiamondSparkIcon, ReviewIcon } from './Icons';
+import { BadgeIcon } from './Icons';
+import { CoachCard } from './CoachCard';
 
 interface ReviewSummaryProps {
   review: GameReviewResult;
@@ -14,7 +15,8 @@ interface ReviewSummaryProps {
   isReanalyzing?: boolean;
   activeReviewedMove: ReviewedMove | null;
   activePly?: number;
-  coachComment?: string | null;
+  coachFeedback?: CoachFeedback | null;
+  openingName?: string | null;
   activeTab: 'moves' | 'badges';
   onSelectTab: (tab: 'moves' | 'badges') => void;
   onSelectDepth: (depth: SingleReviewDepth) => void;
@@ -172,24 +174,13 @@ export function ReviewSummary({
   isReanalyzing = false,
   activeReviewedMove,
   activePly = 0,
-  coachComment,
+  coachFeedback,
+  openingName,
   activeTab,
   onSelectTab,
   onSelectDepth,
   onSelectPly,
 }: ReviewSummaryProps) {
-  const activeBadge = activeReviewedMove
-    ? BADGE_META[activeReviewedMove.classification]
-    : null;
-
-  const isBrilliant = activeReviewedMove?.classification === 'brilliant';
-
-  const showBestMoveSuggestion =
-    activeReviewedMove &&
-    activeReviewedMove.bestMoveUci &&
-    activeReviewedMove.bestMoveUci !== activeReviewedMove.move.uci &&
-    activeReviewedMove.classification !== 'book';
-
   const totalBrilliants =
     review.white.counts.brilliant + review.black.counts.brilliant;
 
@@ -229,80 +220,13 @@ export function ReviewSummary({
         </div>
       </div>
 
-      {/* Sabit yükseklikli Koç / Hamle Değerlendirme Kartı (sıfır sayfa kayması) */}
-      <div
-        key={isBrilliant ? `br-card-${activeReviewedMove.ply}` : 'std-card'}
-        className={`active-move-detail${isBrilliant ? ' is-brilliant' : ''}`}
-      >
-        {activeReviewedMove && activeBadge ? (
-          <>
-            <div className="active-move-top">
-              <span className="badge-name-cell">
-                <span
-                  className={`badge-chip${isBrilliant ? ' badge-chip--brilliant' : ''}`}
-                  style={{
-                    backgroundColor: activeBadge.bgColor,
-                    color: activeBadge.color,
-                  }}
-                >
-                  <BadgeIcon
-                    classification={activeBadge.id}
-                    size={isBrilliant ? 13 : 11}
-                  />
-                </span>
-                <strong className="mono">
-                  {activeReviewedMove.move.moveNumber}.
-                  {activeReviewedMove.move.color === 'b' ? '.. ' : ' '}
-                  {activeReviewedMove.move.san}
-                </strong>
-                {isBrilliant ? (
-                  <span className="brilliant-callout-pill">
-                    <DiamondSparkIcon size={9} />
-                    <span>Parlak Hamle</span>
-                  </span>
-                ) : (
-                  <span className="active-badge-label">
-                    {activeBadge.shortLabel}
-                  </span>
-                )}
-              </span>
-              <span className="active-move-eval">
-                {formatEvalLabel(activeReviewedMove.evalAfter.score)}
-              </span>
-            </div>
-
-            <div className="coach-comment-scroll">
-              {coachComment ? (
-                <p className="coach-comment">{coachComment}</p>
-              ) : (
-                <p className="coach-comment muted">{activeBadge.label}</p>
-              )}
-              {showBestMoveSuggestion && (
-                <div className="active-move-best">
-                  En iyi hamle:{' '}
-                  <strong>
-                    {activeReviewedMove.bestMoveSan ??
-                      activeReviewedMove.bestMoveUci}
-                  </strong>
-                </div>
-              )}
-            </div>
-          </>
-        ) : (
-          <div className="active-move-placeholder">
-            <span className="active-move-placeholder-icon">
-              <ReviewIcon size={16} />
-            </span>
-            <div>
-              <strong>Game Review Hazır</strong>
-              <p>
-                Hamleleri incelemek için ileri okunu kullanın veya listeden bir
-                hamle seçin.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
+      {/* GothamChess (Koç Levy) Avatarı + Konuşma Balonu + Özel Video Oynatıcı */}
+      <CoachCard
+        review={review}
+        activeReviewedMove={activeReviewedMove}
+        coachFeedback={coachFeedback ?? null}
+        openingName={openingName}
+      />
 
       {/* Doğruluk Kartları */}
       <div className="accuracy-grid">

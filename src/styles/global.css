@@ -1526,46 +1526,446 @@ button:disabled {
   flex-shrink: 0;
 }
 
-/* Koç & Aktif Hamle Değerlendirme Kartı — SABİT YÜKSEKLİK (yorumlar gelince sayfa kaymaz!) */
-.active-move-detail {
+/* ============================================================
+   GOTHAMCHESS (KOÇ LEVY) AVATAR + KONUŞMA BALONU + VİDEO OYNATICI
+   ============================================================ */
+.side-panel.is-review-mode:has(.coach-card.has-video) {
+  overflow-y: auto;
+}
+
+.coach-card {
   position: relative;
-  height: 108px;
-  min-height: 108px;
-  max-height: 108px;
-  padding: 9px 11px;
-  border-radius: var(--radius-sm);
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-height: 124px;
+  height: 124px;
+  transition: height var(--dur-base) var(--ease-ui);
+}
+
+.coach-card.has-video {
+  height: auto;
+  min-height: 124px;
+}
+
+.coach-avatar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.coach-avatar-frame {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  padding: 2px;
+  background: var(--bg-panel);
+  border: 2px solid var(--border-strong);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    border-color var(--dur-base) var(--ease-ui),
+    box-shadow var(--dur-base) var(--ease-ui);
+}
+
+.coach-card.mood-brilliant_rook .coach-avatar-frame {
+  border-color: var(--brilliant);
+  box-shadow:
+    0 0 0 2px rgba(27, 173, 166, 0.28),
+    0 4px 14px rgba(27, 173, 166, 0.35);
+}
+
+.coach-card.mood-brilliant .coach-avatar-frame {
+  border-color: var(--brilliant);
+  box-shadow: 0 0 0 2px rgba(27, 173, 166, 0.22);
+}
+
+.coach-card.mood-great .coach-avatar-frame {
+  border-color: #4e9af1;
+}
+
+.coach-card.mood-best .coach-avatar-frame,
+.coach-card.mood-good .coach-avatar-frame {
+  border-color: #6fb447;
+}
+
+.coach-card.mood-book .coach-avatar-frame {
+  border-color: #b8895e;
+}
+
+.coach-card.mood-inaccuracy .coach-avatar-frame {
+  border-color: #e4b83a;
+}
+
+.coach-card.mood-mistake .coach-avatar-frame {
+  border-color: #e58f32;
+}
+
+.coach-card.mood-blunder .coach-avatar-frame {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px rgba(226, 85, 79, 0.24);
+}
+
+.coach-card.mood-checkmate .coach-avatar-frame,
+.coach-card.mood-welcome .coach-avatar-frame {
+  border-color: var(--accent);
+}
+
+.gotham-avatar-wrap {
+  border-radius: 9px;
+  overflow: hidden;
+  display: block;
+  line-height: 0;
+}
+
+.gotham-avatar-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gotham-feature-transition {
+  transition: transform 220ms var(--ease-ui);
+}
+
+.gotham-head-group {
+  transform-origin: 200px 275px;
+}
+
+.gotham-eye-blink {
+  transform-origin: center 159px;
+}
+
+.gotham-bg-sparks {
+  transform-origin: 200px 100px;
+}
+
+.gotham-sweat-drop {
+  transform-origin: 262px 118px;
+}
+
+/* Yalnızca hareket tercihinde kısıtlama yoksa GPU-dostu yüz mimik animasyonları */
+@media (prefers-reduced-motion: no-preference) {
+  .gotham-avatar-wrap .gotham-eye-blink {
+    animation: gotham-blink 5.2s ease-in-out infinite;
+  }
+
+  .gotham-avatar-wrap.mood-welcome .gotham-head-group,
+  .gotham-avatar-wrap.mood-best .gotham-head-group,
+  .gotham-avatar-wrap.mood-good .gotham-head-group,
+  .gotham-avatar-wrap.mood-book .gotham-head-group {
+    animation: gotham-idle-nod 4.2s ease-in-out infinite;
+  }
+
+  .gotham-avatar-wrap.mood-great .gotham-head-group,
+  .gotham-avatar-wrap.mood-checkmate .gotham-head-group {
+    animation: gotham-approve-nod 650ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+
+  .gotham-avatar-wrap.mood-brilliant .gotham-head-group {
+    animation: gotham-hype-pop 700ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+
+  .gotham-avatar-wrap.mood-brilliant_rook .gotham-head-group {
+    animation: gotham-rook-hype 850ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+
+  .gotham-avatar-wrap.mood-inaccuracy .gotham-head-group {
+    animation: gotham-skeptic-tilt 550ms var(--ease-ui) forwards;
+  }
+
+  .gotham-avatar-wrap.mood-mistake .gotham-head-group {
+    animation: gotham-wince-tilt 520ms var(--ease-ui) 1;
+  }
+
+  .gotham-avatar-wrap.mood-blunder .gotham-head-group {
+    animation: gotham-blunder-shake 560ms ease-in-out 1;
+  }
+
+  .gotham-avatar-wrap .gotham-bg-sparks {
+    animation: gotham-sparks-pulse 2.2s ease-in-out infinite;
+  }
+
+  .gotham-avatar-wrap .gotham-sweat-drop {
+    animation: gotham-sweat-bob 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes gotham-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes gotham-idle-nod {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(0.6deg);
+  }
+}
+
+@keyframes gotham-approve-nod {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-4px) scale(1.03);
+  }
+  65% {
+    transform: translateY(3px) scale(1);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes gotham-hype-pop {
+  0% {
+    transform: scale(0.95) translateY(3px);
+  }
+  45% {
+    transform: scale(1.05) translateY(-5px) rotate(-1.5deg);
+  }
+  75% {
+    transform: scale(1.01) translateY(-1px) rotate(1deg);
+  }
+  100% {
+    transform: scale(1) translateY(0) rotate(0deg);
+  }
+}
+
+@keyframes gotham-rook-hype {
+  0% {
+    transform: scale(0.92) translateY(4px);
+  }
+  25% {
+    transform: scale(1.07) translateY(-6px) rotate(-3deg);
+  }
+  50% {
+    transform: scale(1.06) translateY(-5px) rotate(3deg);
+  }
+  75% {
+    transform: scale(1.03) translateY(-2px) rotate(-1.5deg);
+  }
+  100% {
+    transform: scale(1) translateY(0) rotate(0deg);
+  }
+}
+
+@keyframes gotham-skeptic-tilt {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(-3.2deg) translateY(1px);
+  }
+}
+
+@keyframes gotham-wince-tilt {
+  0% {
+    transform: rotate(0deg);
+  }
+  40% {
+    transform: rotate(2.5deg) translateY(2px);
+  }
+  100% {
+    transform: rotate(1.2deg) translateY(1px);
+  }
+}
+
+@keyframes gotham-blunder-shake {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  20% {
+    transform: translateX(-5px) rotate(-2.8deg);
+  }
+  45% {
+    transform: translateX(5px) rotate(2.8deg);
+  }
+  70% {
+    transform: translateX(-3px) rotate(-1.5deg);
+  }
+}
+
+@keyframes gotham-sparks-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes gotham-sweat-bob {
+  0%,
+  100% {
+    transform: translateY(0px);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translateY(5px);
+    opacity: 0.65;
+  }
+}
+
+.coach-avatar-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--bg-panel);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.coach-avatar-badge--brilliant {
+  box-shadow: 0 0 0 2px rgba(27, 173, 166, 0.4), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.coach-name-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+}
+
+/* Konuşma Balonu */
+.coach-bubble {
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  border-left: 3px solid var(--border-strong);
-  font-size: 12px;
+  border: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   gap: 5px;
-  overflow: hidden;
   transition:
     background-color var(--dur-base) var(--ease-ui),
     border-color var(--dur-base) var(--ease-ui);
 }
 
-/* Brilliant Özel Koç Kartı */
-.active-move-detail.is-brilliant {
-  background: var(--brilliant-tint);
-  border-color: rgba(27, 173, 166, 0.45);
-  border-left-color: var(--brilliant);
+/* Konuşma balonu sol kuyruğu (GothamChess'e işaret eder) */
+.coach-bubble::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 24px;
+  width: 0;
+  height: 0;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-right: 7px solid var(--border-strong);
 }
 
-.active-move-top {
+.coach-bubble::after {
+  content: '';
+  position: absolute;
+  left: -5.5px;
+  top: 25px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-right: 6px solid var(--bg-elevated);
+}
+
+.coach-card.is-brilliant .coach-bubble {
+  background: var(--brilliant-tint);
+  background: color-mix(in srgb, var(--brilliant) 14%, var(--bg-elevated));
+  border-color: rgba(27, 173, 166, 0.55);
+}
+
+.coach-card.is-brilliant .coach-bubble::before {
+  border-right-color: rgba(27, 173, 166, 0.55);
+}
+
+.coach-card.is-brilliant .coach-bubble::after {
+  border-right-color: var(--bg-elevated);
+  border-right-color: color-mix(in srgb, var(--brilliant) 14%, var(--bg-elevated));
+}
+
+.coach-card.mood-blunder .coach-bubble {
+  border-color: rgba(226, 85, 79, 0.55);
+}
+
+.coach-card.mood-blunder .coach-bubble::before {
+  border-right-color: rgba(226, 85, 79, 0.55);
+}
+
+.coach-bubble-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
-.active-badge-label {
-  font-size: 11.5px;
-  color: var(--text-secondary);
-  font-weight: 600;
+.coach-move-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.coach-move-san {
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.coach-welcome-title {
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coach-ready-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border: 1px solid rgba(230, 159, 36, 0.35);
+  flex-shrink: 0;
+}
+
+.coach-class-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .brilliant-callout-pill {
@@ -1581,10 +1981,15 @@ button:disabled {
   letter-spacing: 0.01em;
 }
 
+.brilliant-callout-pill.rook-sac-pill {
+  background: linear-gradient(135deg, #1bada6 0%, #d98c1c 100%);
+  color: #ffffff;
+}
+
 .active-move-eval {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: var(--radius-xs);
@@ -1594,7 +1999,7 @@ button:disabled {
   flex-shrink: 0;
 }
 
-.coach-comment-scroll {
+.coach-bubble-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1604,50 +2009,182 @@ button:disabled {
   padding-right: 2px;
 }
 
+.coach-card.has-video .coach-bubble-body {
+  flex: 0 0 auto;
+  overflow-y: visible;
+}
+
+.coach-headline {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.coach-card.mood-brilliant_rook .coach-headline,
+.coach-card.mood-brilliant .coach-headline {
+  color: var(--brilliant-text);
+}
+
+.coach-card.mood-blunder .coach-headline {
+  color: var(--danger-text);
+}
+
 .coach-comment {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.42;
+  font-size: 11.5px;
+  line-height: 1.38;
   color: var(--text-primary);
 }
 
+.coach-tip {
+  font-size: 11px;
+  line-height: 1.32;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 .active-move-best {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-secondary);
   font-family: var(--font-mono);
 }
 
-.active-move-placeholder {
+/* Konuşma Balonu İçi Özel Video Oynatıcı */
+.coach-video-section {
+  margin-top: 4px;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 100%;
-  color: var(--text-secondary);
-}
-
-.active-move-placeholder-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: 5px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
   flex-shrink: 0;
 }
 
-.active-move-placeholder strong {
-  display: block;
-  font-size: 12.5px;
-  color: var(--text-primary);
-  margin-bottom: 2px;
+.coach-video-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
-.active-move-placeholder p {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.38;
+.coach-video-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--brilliant-text);
+}
+
+.coach-card.is-rook-sac .coach-video-tag {
+  color: var(--accent-text);
+}
+
+.coach-video-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coach-video-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-ui),
+    border-color var(--dur-fast) var(--ease-ui);
+}
+
+.coach-video-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.coach-video-btn:focus-visible,
+.coach-video-play-overlay:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.coach-video-frame {
+  position: relative;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0d0c0b;
+  border: 1px solid rgba(27, 173, 166, 0.45);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+.coach-card.is-rook-sac .coach-video-frame {
+  border-color: rgba(240, 164, 32, 0.65);
+}
+
+.coach-video-el {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 176px;
+  object-fit: contain;
+  background: #0d0c0b;
+}
+
+.coach-video-play-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: rgba(14, 13, 12, 0.68);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-ui);
+}
+
+.coach-video-play-overlay:hover {
+  background: rgba(14, 13, 12, 0.52);
+}
+
+@media (max-width: 680px) {
+  .coach-card {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+    height: 118px;
+    min-height: 118px;
+  }
+
+  .coach-avatar-frame {
+    width: 62px;
+    height: 62px;
+  }
+
+  .coach-avatar-frame .gotham-avatar-wrap {
+    width: 56px !important;
+    height: 56px !important;
+  }
+
+  .coach-video-el {
+    max-height: 210px;
+  }
 }
 
 .accuracy-grid {
@@ -3222,11 +3759,8 @@ dialog.modal-dialog.modal-lg {
     gap: 6px;
   }
 
-  .active-move-detail {
-    height: 108px;
-    min-height: 108px;
-    max-height: 108px;
-    padding: 8px 10px;
+  .coach-bubble {
+    padding: 7px 9px;
   }
 
   .square-badge {

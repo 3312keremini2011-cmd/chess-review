@@ -26,6 +26,7 @@ import {
   type OnlineChatMessage,
   type TransportConnectionStatus,
 } from '../extensions/transport';
+import type { CoachFeedback } from '../extensions/coach';
 import { MoveList } from './MoveList';
 import { ReviewBadgeBreakdown, ReviewSummary } from './ReviewSummary';
 import {
@@ -82,7 +83,7 @@ interface SidePanelProps {
   reviewProgress: ReviewProgress;
   reviewResult: GameReviewResult | null;
   activeReviewedMove: ReviewedMove | null;
-  coachComment?: string | null;
+  coachFeedback?: CoachFeedback | null;
   hintLoading: boolean;
   // Online multiplayer actions
   incomingDrawOffer: boolean;
@@ -176,7 +177,7 @@ export function SidePanel({
   reviewProgress,
   reviewResult,
   activeReviewedMove,
-  coachComment,
+  coachFeedback,
   hintLoading,
   incomingDrawOffer,
   outgoingDrawOffer,
@@ -417,7 +418,8 @@ export function SidePanel({
           isReanalyzing={isAnalyzing}
           activeReviewedMove={activeReviewedMove}
           activePly={activePly}
-          coachComment={coachComment}
+          coachFeedback={coachFeedback}
+          openingName={openingBanner}
           activeTab={reviewTab}
           onSelectTab={setReviewTab}
           onSelectDepth={onSelectReviewDepth}

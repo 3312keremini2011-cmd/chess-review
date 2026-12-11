@@ -40,8 +40,10 @@ import {
   type GameTransport,
 } from '../extensions/transport';
 import {
+  buildCoachContextFromReviewedMove,
   turkishCoachProvider,
   type CoachCommentaryProvider,
+  type CoachFeedback,
 } from '../extensions/coach';
 import { playGameEndSound, playMoveFeedback } from '../audio/chessSounds';
 import type { BoardArrow, SquareBadgeOverlay } from '../components/ChessBoard';
@@ -109,6 +111,7 @@ export function useChessGame(
     null
   );
   const [coachComment, setCoachComment] = useState<string | null>(null);
+  const [coachFeedback, setCoachFeedback] = useState<CoachFeedback | null>(null);
 
   const reviewAbortRef = useRef<AbortController | null>(null);
   const botAbortRef = useRef<AbortController | null>(null);
@@ -237,36 +240,48 @@ export function useChessGame(
     setHintArrow(null);
   }, [currentFen, isReviewMode]);
 
-  // Türkçe koç yorum motoru kancası
+  // Türkçe koç yorum ve mimik/video motoru kancası
   useEffect(() => {
     if (!activeReviewedMove) {
       setCoachComment(null);
+      setCoachFeedback(null);
       return;
     }
 
     let cancelled = false;
-    const ctx = {
-      ply: activeReviewedMove.ply,
-      san: activeReviewedMove.move.san,
-      uci: activeReviewedMove.move.uci,
-      fenBefore: activeReviewedMove.move.fenBefore,
-      fenAfter: activeReviewedMove.move.fenAfter,
-      bestMoveUci: activeReviewedMove.bestMoveUci,
-      bestMoveSan: activeReviewedMove.bestMoveSan,
-      classification: activeReviewedMove.classification,
-      winLoss: activeReviewedMove.winLoss,
-      evalBefore: activeReviewedMove.evalBefore.score,
-      evalAfter: activeReviewedMove.evalAfter.score,
-    };
+    const ctx = buildCoachContextFromReviewedMove(
+      activeReviewedMove,
+      detectedOpening?.name ?? null
+    );
 
-    Promise.resolve(coachProvider.getComment(ctx)).then((comment) => {
-      if (!cancelled) setCoachComment(comment);
-    });
+    if (coachProvider.getFeedback) {
+      Promise.resolve(coachProvider.getFeedback(ctx)).then((feedback) => {
+        if (cancelled) return;
+        setCoachFeedback(feedback);
+        setCoachComment(feedback?.comment ?? null);
+      });
+    } else {
+      Promise.resolve(coachProvider.getComment(ctx)).then((comment) => {
+        if (cancelled) return;
+        setCoachComment(comment);
+        setCoachFeedback(
+          comment
+            ? {
+                headline: BADGE_META[activeReviewedMove.classification].shortLabel,
+                comment,
+                mood: activeReviewedMove.classification,
+                videoClip: null,
+                isRookSacrifice: false,
+              }
+            : null
+        );
+      });
+    }
 
     return () => {
       cancelled = true;
     };
-  }, [activeReviewedMove, coachProvider]);
+  }, [activeReviewedMove, coachProvider, detectedOpening?.name]);
 
   const commitLocalMove = useCallback(
     (attempt: MoveAttempt) => {
@@ -811,7 +826,9 @@ export function useChessGame(
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLSelectElement ||
+        e.target instanceof HTMLVideoElement ||
+        e.target instanceof HTMLAudioElement
       ) {
         return;
       }
@@ -887,6 +904,7 @@ export function useChessGame(
     moveBadgeOverlay,
     bestMoveArrow,
     coachComment,
+    coachFeedback,
     startReview,
     cancelReview,
   };

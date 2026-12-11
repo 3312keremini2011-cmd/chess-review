@@ -205,23 +205,24 @@ function hasSafeEscapeMove(
 }
 
 /**
- * Gerçek taktik taş fedası tespiti (Brilliant '!!' için):
+ * Bir hamlede gerçek taktik feda edilen 3+ puanlık taş tiplerini (tekrarsız) döner.
  * - En az 3 puanlık bir taş (At, Fil, Kale, Vezir) hamle sonrasında rakibin yasal saldırısı
  *   altında korumasız veya kendinden daha düşük değerli bir rakip taşın tehdidi altında bırakılmış olmalı,
  * - Sıradan eşit değişimler, büyük materyal kazandıran terfiler (e8=Q), şahtan kaçışlar,
  *   çataldan tek taşı kurtarma hamleleri, zaten sıkışmış/düşen taşların desperado alışları
  *   ve tek yasal zorunlu hamleler reddedilir.
  */
-export function isGenuinePieceSacrifice(move: RecordedMove): boolean {
+export function getSacrificedPieceTypes(move: RecordedMove): PieceType[] {
   const chessBefore = new Chess(move.fenBefore);
   const chessAfter = new Chess(move.fenAfter);
 
   // Mat veya pat hamlesinde rakibin yasal alış hamlesi yoktur
-  if (chessAfter.isGameOver()) return false;
+  if (chessAfter.isGameOver()) return [];
 
   // Tek yasal hamle zorunluluğu varsa feda değil zorunlu hamledir
-  if (chessBefore.moves().length <= 1) return false;
+  if (chessBefore.moves().length <= 1) return [];
 
+  const sacrificed = new Set<PieceType>();
   const capturedVal = move.captured ? PIECE_VALUES[move.captured] : 0;
   const promotionGain = move.promotion ? PIECE_VALUES[move.promotion] - 1 : 0;
   const immediateMaterialGain = capturedVal + promotionGain;
@@ -247,7 +248,7 @@ export function isGenuinePieceSacrifice(move: RecordedMove): boolean {
         immediateMaterialGain
       )
     ) {
-      return true;
+      sacrificed.add(move.piece);
     }
   }
 
@@ -265,7 +266,8 @@ export function isGenuinePieceSacrifice(move: RecordedMove): boolean {
         if (!cell || cell.color !== move.color || cell.square === move.to) {
           continue;
         }
-        const val = PIECE_VALUES[cell.type as PieceType];
+        const pieceType = cell.type as PieceType;
+        const val = PIECE_VALUES[pieceType];
         if (val < 3) continue;
 
         const hadPieceBefore = chessBefore.get(cell.square);
@@ -282,13 +284,28 @@ export function isGenuinePieceSacrifice(move: RecordedMove): boolean {
             immediateMaterialGain
           )
         ) {
-          return true;
+          sacrificed.add(pieceType);
         }
       }
     }
   }
 
-  return false;
+  return Array.from(sacrificed);
+}
+
+/**
+ * Gerçek taktik taş fedası tespiti (Brilliant '!!' için).
+ */
+export function isGenuinePieceSacrifice(move: RecordedMove): boolean {
+  return getSacrificedPieceTypes(move).length > 0;
+}
+
+/**
+ * Hamlenin gerçek bir Kale fedası (doğrudan kale fedası, kalite fedası veya karşı-kale fedası)
+ * olup olmadığını kontrol eder. Sıradan kale değişimlerini reddeder.
+ */
+export function isGenuineRookSacrifice(move: RecordedMove): boolean {
+  return getSacrificedPieceTypes(move).includes('r');
 }
 
 /**

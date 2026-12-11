@@ -1516,7 +1516,7 @@ export function App() {
               reviewProgress={game.reviewProgress}
               reviewResult={game.reviewResult}
               activeReviewedMove={game.activeReviewedMove}
-              coachComment={game.coachComment}
+              coachFeedback={game.coachFeedback}
               hintLoading={game.hintLoading}
               incomingDrawOffer={incomingDrawOffer}
               outgoingDrawOffer={outgoingDrawOffer}
