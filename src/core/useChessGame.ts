@@ -64,8 +64,10 @@ export interface UseChessGameOptions {
   initialResignedBy?: PieceColor | null;
   initialStartFen?: string;
   botConfig?: BotGameConfig | null;
+  pauseBotReply?: boolean;
   autoQueenPromotion?: boolean;
   onMoveCommitted?: (moverColor: PieceColor) => void;
+  onPlayerMoveCommitted?: (move: RecordedMove) => void;
   onStateChange?: (state: {
     moves: RecordedMove[];
     resignedBy: PieceColor | null;
@@ -78,6 +80,7 @@ export function useChessGame(
   options?: UseChessGameOptions
 ) {
   const botConfig = options?.botConfig ?? null;
+  const pauseBotReply = Boolean(options?.pauseBotReply);
   const autoQueenPromotion = Boolean(options?.autoQueenPromotion);
 
   const [startFen, setStartFen] = useState<string>(
@@ -123,6 +126,8 @@ export function useChessGame(
   onStateChangeRef.current = options?.onStateChange;
   const onMoveCommittedRef = useRef(options?.onMoveCommitted);
   onMoveCommittedRef.current = options?.onMoveCommitted;
+  const onPlayerMoveCommittedRef = useRef(options?.onPlayerMoveCommitted);
+  onPlayerMoveCommittedRef.current = options?.onPlayerMoveCommitted;
 
   const controllableSides = useMemo<PieceColor[]>(() => {
     if (botConfig && transport.mode === 'local') {
@@ -309,6 +314,7 @@ export function useChessGame(
       setMoves((prev) => [...prev, recorded]);
       setViewPly(state.moves.length + 1);
       onMoveCommittedRef.current?.(recorded.color);
+      onPlayerMoveCommittedRef.current?.(recorded);
       playMoveFeedback(recorded, nextResult);
     },
     [transport]
@@ -549,6 +555,23 @@ export function useChessGame(
     setViewPly(nextMoves.length);
   }, [botConfig, isReviewMode, transport.mode]);
 
+  const rollbackLastMove = useCallback(() => {
+    const state = latestStateRef.current;
+    if (state.moves.length === 0) return;
+
+    botAbortRef.current?.abort();
+    botAbortRef.current = null;
+    setBotThinking(false);
+    setPendingPromotion(null);
+    setHintArrow(null);
+    setResignedBy(null);
+    setOverrideEnd(null);
+
+    const nextMoves = state.moves.slice(0, -1);
+    setMoves(nextMoves);
+    setViewPly(nextMoves.length);
+  }, []);
+
   const cancelReview = useCallback(() => {
     reviewAbortRef.current?.abort();
     reviewAbortRef.current = null;
@@ -646,6 +669,7 @@ export function useChessGame(
   useEffect(() => {
     if (
       !botConfig ||
+      pauseBotReply ||
       transport.mode !== 'local' ||
       gameResult.status !== 'playing' ||
       isReviewMode ||
@@ -721,6 +745,7 @@ export function useChessGame(
     };
   }, [
     botConfig,
+    pauseBotReply,
     transport.mode,
     gameResult.status,
     isReviewMode,
@@ -892,6 +917,7 @@ export function useChessGame(
     handleAgreeDraw,
     handleTimeout,
     handleTakeback,
+    rollbackLastMove,
     handleNewGame,
     hydrateGame,
     isReviewMode,

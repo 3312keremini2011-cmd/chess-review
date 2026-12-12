@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Square } from 'chess.js';
+import { Chess, type Square } from 'chess.js';
 import type {
   AppSettings,
   BoardThemeId,
@@ -9,15 +9,23 @@ import type {
   RecordedMove,
   TimeControlId,
 } from './types/chess';
+import type { PositionEval, ReviewedMove } from './types/review';
 import { CapturedBar } from './components/CapturedBar';
-import { ChessBoard, type BoardArrow } from './components/ChessBoard';
+import {
+  ChessBoard,
+  type BoardArrow,
+  type PieceInteractInfo,
+  type SquareBadgeOverlay,
+} from './components/ChessBoard';
 import { EvalBar } from './components/EvalBar';
 import { PieceStyleContext } from './components/PieceIcon';
 import { PromotionDialog } from './components/PromotionDialog';
 import {
   SidePanel,
+  type BotOpponentType,
   type BotPanelInfo,
   type OnlineRoomInfo,
+  type PunishmentPanelInfo,
 } from './components/SidePanel';
 import { TopNav } from './components/TopNav';
 import { PgnModal } from './components/PgnModal';
@@ -25,6 +33,14 @@ import { ChessComModal } from './components/ChessComModal';
 import { AccountModal } from './components/AccountModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PuzzlePanel, type PuzzleStatus } from './components/PuzzlePanel';
+import {
+  RedLaserOverlay,
+  type LaserBeamCoords,
+} from './components/RedLaserOverlay';
+import {
+  HorrorPunishmentOverlay,
+  type HorrorOverlayBanner,
+} from './components/HorrorPunishmentOverlay';
 import {
   applyMove,
   exportGameToPgn,
@@ -34,6 +50,7 @@ import {
   movesToPgn,
   parseUci,
   pgnToRecordedMoves,
+  START_FEN,
   type ParsedPgnGame,
 } from './core/chessRules';
 import { DEFAULT_ELO, getTimeControlConfig } from './core/eloRating';
@@ -51,6 +68,23 @@ import {
   type BotElo,
   type BotSideChoice,
 } from './engine/botPlayer';
+import { BADGE_META } from './engine/badges';
+import {
+  inspectTouchedPieceDanger,
+  LiveCoachController,
+  selectPunishmentPuzzles,
+  type RageTriggerReason,
+} from './engine/coachLive';
+import {
+  buildCoachContextFromReviewedMove,
+  evaluateTurkishCoachFeedback,
+  getLaserBlunderPromptFeedback,
+  getLiveCoachWelcomeFeedback,
+  getPostRollbackFeedback,
+  getRagePreviewFeedback,
+  type CoachFeedback,
+  type CoachMood,
+} from './extensions/coach';
 import {
   clearOnlineSession,
   loadOnlineSession,
@@ -72,8 +106,14 @@ import {
 } from './extensions/transport';
 import {
   playGameEndSound,
+  playHorrorFailureStinger,
+  playHorrorGreatStinger,
+  playLaserVaporizeSound,
+  playLightningSnapSound,
   playMoveFeedback,
   setSoundEnabled,
+  startHorrorStaticLoop,
+  stopHorrorStaticLoop,
 } from './audio/chessSounds';
 import {
   DEFAULT_APP_SETTINGS,
@@ -88,7 +128,7 @@ import {
   updateUserSettings,
   type UserProfile,
 } from './services/userStore';
-import { CHESS_PUZZLES } from './data/puzzles';
+import { CHESS_PUZZLES, type ChessPuzzle } from './data/puzzles';
 
 interface OnlineMeta {
   roomCode: string;
@@ -98,9 +138,105 @@ interface OnlineMeta {
 }
 
 interface BotMeta {
+  opponentType: BotOpponentType;
   elo: BotElo;
   sideChoice: BotSideChoice;
   playerColor: PieceColor;
+}
+
+interface BlunderLaserFlow {
+  stage: 'idle' | 'laser' | 'prompt';
+  square: Square | null;
+  moveSan: string;
+  reason: RageTriggerReason | null;
+  laserCoords: LaserBeamCoords | null;
+}
+
+interface PunishmentGauntletState {
+  active: boolean;
+  puzzles: ChessPuzzle[];
+  index: number;
+  fen: string;
+  step: number;
+  lastMove: { from: Square; to: Square } | null;
+  banner: HorrorOverlayBanner;
+  solvedCount: number;
+}
+
+const INITIAL_BLUNDER_FLOW: BlunderLaserFlow = {
+  stage: 'idle',
+  square: null,
+  moveSan: '',
+  reason: null,
+  laserCoords: null,
+};
+
+const INITIAL_PUNISHMENT_STATE: PunishmentGauntletState = {
+  active: false,
+  puzzles: [],
+  index: 0,
+  fen: START_FEN,
+  step: 0,
+  lastMove: null,
+  banner: 'none',
+  solvedCount: 0,
+};
+
+/**
+ * Koç Levy'nin ekrandaki avatar gözleri ile tahtadaki hedef karenin
+ * piksel merkez koordinatlarını ölçer (kırmızı lazer ışını için).
+ */
+function measureLaserBeamCoords(targetSquare: Square): LaserBeamCoords | null {
+  if (typeof document === 'undefined') return null;
+  const sqEl = document.querySelector<HTMLElement>(
+    `[data-square="${targetSquare}"]`
+  );
+  if (!sqEl) return null;
+  const sqRect = sqEl.getBoundingClientRect();
+
+  // Önce büyük Koç Kartındaki avatarı dene; görünür değilse tahta üstündeki mini avatarı kullan
+  const mainAvatar = document.querySelector<HTMLElement>(
+    '[data-coach-avatar="true"]'
+  );
+  const miniAvatar = document.querySelector<HTMLElement>(
+    '[data-coach-mini-avatar="true"]'
+  );
+
+  const isVisible = (el: HTMLElement | null): el is HTMLElement => {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return (
+      r.width > 0 &&
+      r.height > 0 &&
+      r.bottom > 0 &&
+      r.top < window.innerHeight
+    );
+  };
+
+  const avatarEl = isVisible(mainAvatar)
+    ? mainAvatar
+    : isVisible(miniAvatar)
+      ? miniAvatar
+      : mainAvatar ?? miniAvatar;
+
+  if (!avatarEl) return null;
+  const avRect = avatarEl.getBoundingClientRect();
+
+  // gemini-svg(1).svg 400x400 içinde gözler: sol (165, 157), sağ (235, 157)
+  return {
+    leftEye: {
+      x: avRect.left + avRect.width * 0.4125,
+      y: avRect.top + avRect.height * 0.3925,
+    },
+    rightEye: {
+      x: avRect.left + avRect.width * 0.5875,
+      y: avRect.top + avRect.height * 0.3925,
+    },
+    target: {
+      x: sqRect.left + sqRect.width / 2,
+      y: sqRect.top + sqRect.height / 2,
+    },
+  };
 }
 
 interface InitialBootstrap {
@@ -197,6 +333,8 @@ export function App() {
     () => initial.onlineMeta
   );
   const [botMeta, setBotMeta] = useState<BotMeta | null>(null);
+  const [preferredBotOpponent, setPreferredBotOpponent] =
+    useState<BotOpponentType>('coach');
   const [preferredBotElo, setPreferredBotElo] = useState<BotElo>(1200);
   const [preferredBotSide, setPreferredBotSide] = useState<BotSideChoice>('w');
   const [timeControlId, setTimeControlId] =
@@ -205,6 +343,34 @@ export function App() {
   const [gameMetadata, setGameMetadata] = useState<GameMetadata | null>(null);
   const [lastEloDelta, setLastEloDelta] = useState<number | null>(null);
   const [gameSessionId, setGameSessionId] = useState(1);
+
+  // Canlı Koç Levy maçı, sarı yıldırım önizleme, kırmızı lazer & 5 bulmaca ceza modu durumları
+  const liveCoachCtrlRef = useRef<LiveCoachController | null>(null);
+  const livePreEvalAbortRef = useRef<AbortController | null>(null);
+  const liveMoveEvalAbortRef = useRef<AbortController | null>(null);
+  const laserTimerRef = useRef<number | null>(null);
+  const punishmentTimerRef = useRef<number | null>(null);
+  const punishmentReplyTimerRef = useRef<number | null>(null);
+  const prevRagePreviewRef = useRef<RageTriggerReason | null>(null);
+
+  const [livePreEval, setLivePreEval] = useState<PositionEval | null>(null);
+  const [liveReviewedMoves, setLiveReviewedMoves] = useState<ReviewedMove[]>([]);
+  const [liveCoachFeedback, setLiveCoachFeedback] =
+    useState<CoachFeedback | null>(null);
+  const [liveCoachEvaluating, setLiveCoachEvaluating] = useState(false);
+  const [ragePreviewReason, setRagePreviewReason] =
+    useState<RageTriggerReason | null>(null);
+  const [blunderFlow, setBlunderFlow] = useState<BlunderLaserFlow>(
+    INITIAL_BLUNDER_FLOW
+  );
+  const [punishment, setPunishment] = useState<PunishmentGauntletState>(
+    INITIAL_PUNISHMENT_STATE
+  );
+  const [punishmentPendingPromo, setPunishmentPendingPromo] = useState<{
+    from: Square;
+    to: Square;
+    color: PieceColor;
+  } | null>(null);
 
   // Online oda etkileşimleri
   const [opponentProfile, setOpponentProfile] =
@@ -422,14 +588,445 @@ export function App() {
     [onlineMeta, botMeta]
   );
 
+  const isLiveCoachMode = !onlineMeta && botMeta?.opponentType === 'coach';
+  const livePreEvalRef = useRef<PositionEval | null>(null);
+  livePreEvalRef.current = livePreEval;
+  const botMetaRef = useRef<BotMeta | null>(null);
+  botMetaRef.current = botMeta;
+  const onlineMetaRef = useRef<OnlineMeta | null>(null);
+  onlineMetaRef.current = onlineMeta;
+  const detectedOpeningNameRef = useRef<string | null>(null);
+
+  const clearLiveCoachTimers = useCallback(() => {
+    if (laserTimerRef.current !== null) {
+      window.clearTimeout(laserTimerRef.current);
+      laserTimerRef.current = null;
+    }
+    if (punishmentTimerRef.current !== null) {
+      window.clearTimeout(punishmentTimerRef.current);
+      punishmentTimerRef.current = null;
+    }
+    if (punishmentReplyTimerRef.current !== null) {
+      window.clearTimeout(punishmentReplyTimerRef.current);
+      punishmentReplyTimerRef.current = null;
+    }
+  }, []);
+
+  const resetLiveCoachSession = useCallback(
+    (nextBotMeta?: BotMeta | null) => {
+      livePreEvalAbortRef.current?.abort();
+      livePreEvalAbortRef.current = null;
+      liveMoveEvalAbortRef.current?.abort();
+      liveMoveEvalAbortRef.current = null;
+      clearLiveCoachTimers();
+      stopHorrorStaticLoop();
+      setLivePreEval(null);
+      setLiveReviewedMoves([]);
+      setLiveCoachEvaluating(false);
+      setRagePreviewReason(null);
+      prevRagePreviewRef.current = null;
+      setBlunderFlow(INITIAL_BLUNDER_FLOW);
+      setPunishment(INITIAL_PUNISHMENT_STATE);
+      setPunishmentPendingPromo(null);
+
+      if (nextBotMeta && nextBotMeta.opponentType === 'coach') {
+        setLiveCoachFeedback(
+          getLiveCoachWelcomeFeedback(nextBotMeta.elo, nextBotMeta.playerColor)
+        );
+      } else {
+        setLiveCoachFeedback(null);
+      }
+    },
+    [clearLiveCoachTimers]
+  );
+
+  const handlePlayerMoveCommitted = useCallback((move: RecordedMove) => {
+    const activeBot = botMetaRef.current;
+    if (onlineMetaRef.current || !activeBot || activeBot.opponentType !== 'coach') {
+      return;
+    }
+    if (move.color !== activeBot.playerColor) return;
+
+    setRagePreviewReason(null);
+    prevRagePreviewRef.current = null;
+
+    liveMoveEvalAbortRef.current?.abort();
+    const controller = new AbortController();
+    liveMoveEvalAbortRef.current = controller;
+    setLiveCoachEvaluating(true);
+
+    if (!liveCoachCtrlRef.current) {
+      liveCoachCtrlRef.current = new LiveCoachController();
+    }
+
+    const preEval = livePreEvalRef.current;
+    liveCoachCtrlRef.current
+      .evaluatePlayerMove(move, preEval, 10, controller.signal)
+      .then(({ reviewedMove, rageReason }) => {
+        if (controller.signal.aborted) return;
+
+        setLiveReviewedMoves((prev) => [
+          ...prev.filter((m) => m.ply < reviewedMove.ply),
+          reviewedMove,
+        ]);
+
+        if (rageReason) {
+          // KIRMIZI LAZER YOK ETME SEKANSINI BAŞLAT!
+          const laserCoords = measureLaserBeamCoords(move.to);
+          setBlunderFlow({
+            stage: 'laser',
+            square: move.to,
+            moveSan: move.san,
+            reason: rageReason,
+            laserCoords,
+          });
+          setLiveCoachFeedback(
+            getLaserBlunderPromptFeedback(rageReason, move.san, true)
+          );
+          playLaserVaporizeSound();
+
+          if (laserTimerRef.current !== null) {
+            window.clearTimeout(laserTimerRef.current);
+          }
+          laserTimerRef.current = window.setTimeout(() => {
+            laserTimerRef.current = null;
+            setBlunderFlow((prev) =>
+              prev.stage === 'laser'
+                ? { ...prev, stage: 'prompt', laserCoords: null }
+                : prev
+            );
+            setLiveCoachFeedback(
+              getLaserBlunderPromptFeedback(rageReason, move.san, false)
+            );
+            playLightningSnapSound();
+          }, 560);
+          return;
+        }
+
+        const fb = evaluateTurkishCoachFeedback(
+          buildCoachContextFromReviewedMove(
+            reviewedMove,
+            detectedOpeningNameRef.current
+          )
+        );
+        setLiveCoachFeedback(fb);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      })
+      .finally(() => {
+        if (liveMoveEvalAbortRef.current === controller) {
+          liveMoveEvalAbortRef.current = null;
+          setLiveCoachEvaluating(false);
+        }
+      });
+  }, []);
+
+  const pauseBotReply =
+    isLiveCoachMode &&
+    (liveCoachEvaluating || blunderFlow.stage !== 'idle' || punishment.active);
+
   const game = useChessGame(transport, undefined, {
     initialMoves: initial.initialMoves,
     initialResignedBy: initial.initialResignedBy,
     botConfig: activeBotConfig,
+    pauseBotReply,
     autoQueenPromotion: settings.autoQueenPromotion,
     onMoveCommitted: handleMoveCommitted,
+    onPlayerMoveCommitted: handlePlayerMoveCommitted,
     onStateChange: handleStateChange,
   });
+
+  detectedOpeningNameRef.current = game.detectedOpening?.name ?? null;
+
+  // Koç Levy modundan çıkıldığında veya uygulama kapanırken canlı motoru & korku sesini kapat
+  useEffect(() => {
+    if (!isLiveCoachMode || game.isReviewMode) {
+      livePreEvalAbortRef.current?.abort();
+      liveMoveEvalAbortRef.current?.abort();
+      liveCoachCtrlRef.current?.terminate();
+      liveCoachCtrlRef.current = null;
+    }
+  }, [isLiveCoachMode, game.isReviewMode]);
+
+  useEffect(() => {
+    return () => {
+      clearLiveCoachTimers();
+      stopHorrorStaticLoop();
+      livePreEvalAbortRef.current?.abort();
+      liveMoveEvalAbortRef.current?.abort();
+      liveCoachCtrlRef.current?.terminate();
+      liveCoachCtrlRef.current = null;
+    };
+  }, [clearLiveCoachTimers]);
+
+  // Koç Levy canlı maçında sıra oyuncuya geçtiğinde konumu arka planda anında ön-değerlendir
+  useEffect(() => {
+    if (
+      !isLiveCoachMode ||
+      !botMeta ||
+      game.isReviewMode ||
+      game.gameResult.status !== 'playing' ||
+      blunderFlow.stage !== 'idle' ||
+      punishment.active ||
+      game.liveTurn !== botMeta.playerColor
+    ) {
+      return undefined;
+    }
+
+    livePreEvalAbortRef.current?.abort();
+    const controller = new AbortController();
+    livePreEvalAbortRef.current = controller;
+
+    if (!liveCoachCtrlRef.current) {
+      liveCoachCtrlRef.current = new LiveCoachController();
+    }
+
+    const fenToEval = game.currentFen;
+    liveCoachCtrlRef.current
+      .evaluatePosition(fenToEval, 10, controller.signal)
+      .then((evalRes) => {
+        if (controller.signal.aborted) return;
+        setLivePreEval(evalRes);
+      })
+      .catch(() => {
+        // İptal sessizce geçilir
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    isLiveCoachMode,
+    botMeta,
+    game.isReviewMode,
+    game.gameResult.status,
+    game.liveTurn,
+    game.currentFen,
+    blunderFlow.stage,
+    punishment.active,
+  ]);
+
+  // Taşa dokunma / sürükleme sırasında anlık sarı yıldırım öfke önizlemesi
+  const handleBoardPieceInteract = useCallback(
+    (info: PieceInteractInfo | null) => {
+      if (
+        !isLiveCoachMode ||
+        !botMeta ||
+        game.isReviewMode ||
+        blunderFlow.stage !== 'idle' ||
+        punishment.active ||
+        game.liveTurn !== botMeta.playerColor
+      ) {
+        if (prevRagePreviewRef.current !== null) {
+          prevRagePreviewRef.current = null;
+          setRagePreviewReason(null);
+        }
+        return;
+      }
+
+      if (!info) {
+        if (prevRagePreviewRef.current !== null) {
+          prevRagePreviewRef.current = null;
+          setRagePreviewReason(null);
+        }
+        return;
+      }
+
+      const danger = inspectTouchedPieceDanger(
+        game.currentFen,
+        info.square,
+        info.hoverTarget,
+        livePreEvalRef.current
+      );
+      if (danger !== prevRagePreviewRef.current) {
+        if (danger !== null && prevRagePreviewRef.current === null) {
+          playLightningSnapSound();
+        }
+        prevRagePreviewRef.current = danger;
+        setRagePreviewReason(danger);
+      }
+    },
+    [
+      isLiveCoachMode,
+      botMeta,
+      game.isReviewMode,
+      game.liveTurn,
+      game.currentFen,
+      blunderFlow.stage,
+      punishment.active,
+    ]
+  );
+
+  // Kırmızı lazer sonrası "Evet, Geri Dön"
+  const handleAcceptBlunderRollback = useCallback(() => {
+    const rolledBackPly = game.moves.length;
+    setBlunderFlow(INITIAL_BLUNDER_FLOW);
+    setLiveReviewedMoves((prev) => prev.filter((m) => m.ply < rolledBackPly));
+    setLiveCoachFeedback(getPostRollbackFeedback(false));
+    game.rollbackLastMove();
+  }, [game]);
+
+  // Ceza Bulmacasında Başarısızlık -> "YOU ARE FAILURE" + Site Bağlantı Hatası
+  const triggerPunishmentFailure = useCallback(() => {
+    clearLiveCoachTimers();
+    playHorrorFailureStinger();
+    setPunishmentPendingPromo(null);
+    setPunishment((prev) => ({ ...prev, banner: 'failure' }));
+
+    punishmentTimerRef.current = window.setTimeout(() => {
+      punishmentTimerRef.current = null;
+      stopHorrorStaticLoop();
+      setPunishment((prev) => ({ ...prev, banner: 'connection_error' }));
+    }, 2200);
+  }, [clearLiveCoachTimers]);
+
+  // Kırmızı lazer sonrası "Hayır" -> Siyah-beyaz yüksek kontrast + korkutucu cızırtı + 5 mat bulmacası!
+  const handleRejectBlunderRollback = useCallback(() => {
+    const selected = selectPunishmentPuzzles(5);
+    if (selected.length === 0) {
+      handleAcceptBlunderRollback();
+      return;
+    }
+    setBlunderFlow(INITIAL_BLUNDER_FLOW);
+    setPunishmentPendingPromo(null);
+    setPunishment({
+      active: true,
+      puzzles: selected,
+      index: 0,
+      fen: selected[0].fen,
+      step: 0,
+      lastMove: null,
+      banner: 'none',
+      solvedCount: 0,
+    });
+    startHorrorStaticLoop();
+  }, [handleAcceptBlunderRollback]);
+
+  // Ceza Bulmacası hamle doğrulama
+  const applyPunishmentAttempt = useCallback(
+    (from: Square, to: Square, promotion?: PromotionPiece) => {
+      if (!punishment.active || punishment.banner !== 'none') return;
+      const activePz = punishment.puzzles[punishment.index];
+      if (!activePz) return;
+      const expectedUci = activePz.solutionUci[punishment.step];
+      if (!expectedUci) return;
+
+      const recorded = applyMove(
+        punishment.fen,
+        { from, to, promotion },
+        punishment.step + 1
+      );
+      if (!recorded) return;
+
+      const isFinalStep = punishment.step + 1 >= activePz.solutionUci.length;
+      let deliveredCheckmate = false;
+      try {
+        deliveredCheckmate = new Chess(recorded.fenAfter).isCheckmate();
+      } catch {
+        deliveredCheckmate = false;
+      }
+
+      const isCorrect =
+        recorded.uci === expectedUci || (isFinalStep && deliveredCheckmate);
+
+      if (!isCorrect) {
+        triggerPunishmentFailure();
+        return;
+      }
+
+      playMoveFeedback(recorded, { status: 'playing' });
+      const nextStep = punishment.step + 1;
+
+      if (nextStep >= activePz.solutionUci.length || deliveredCheckmate) {
+        // Bulmaca çözüldü! Korkutucu "GREAT" göster
+        const nextSolved = punishment.index + 1;
+        setPunishment((prev) => ({
+          ...prev,
+          fen: recorded.fenAfter,
+          step: nextStep,
+          lastMove: { from: recorded.from, to: recorded.to },
+          banner: 'great',
+          solvedCount: nextSolved,
+        }));
+        playHorrorGreatStinger();
+
+        punishmentTimerRef.current = window.setTimeout(() => {
+          punishmentTimerRef.current = null;
+          if (nextSolved >= punishment.puzzles.length) {
+            // 5/5 tamamlandı! Ceza bitti -> blunder öncesi pozisyona geri dön!
+            stopHorrorStaticLoop();
+            setPunishment(INITIAL_PUNISHMENT_STATE);
+            setPunishmentPendingPromo(null);
+            const rolledBackPly = game.moves.length;
+            setLiveReviewedMoves((prev) =>
+              prev.filter((m) => m.ply < rolledBackPly)
+            );
+            setLiveCoachFeedback(getPostRollbackFeedback(true));
+            game.rollbackLastMove();
+          } else {
+            const nextPz = punishment.puzzles[nextSolved];
+            setPunishment((prev) => ({
+              ...prev,
+              index: nextSolved,
+              fen: nextPz.fen,
+              step: 0,
+              lastMove: null,
+              banner: 'none',
+            }));
+          }
+        }, 1150);
+        return;
+      }
+
+      // 2 hamlede mat bulmacasında rakibin zorunlu cevabını otomatik oyna
+      setPunishment((prev) => ({
+        ...prev,
+        fen: recorded.fenAfter,
+        step: nextStep,
+        lastMove: { from: recorded.from, to: recorded.to },
+      }));
+
+      const replyUci = activePz.solutionUci[nextStep];
+      const parsedReply = parseUci(replyUci);
+      if (parsedReply) {
+        punishmentReplyTimerRef.current = window.setTimeout(() => {
+          punishmentReplyTimerRef.current = null;
+          const replyRec = applyMove(
+            recorded.fenAfter,
+            parsedReply,
+            nextStep + 1
+          );
+          if (replyRec) {
+            playMoveFeedback(replyRec, { status: 'playing' });
+            setPunishment((prev) => ({
+              ...prev,
+              fen: replyRec.fenAfter,
+              step: nextStep + 1,
+              lastMove: { from: replyRec.from, to: replyRec.to },
+            }));
+          }
+        }, 300);
+      }
+    },
+    [punishment, triggerPunishmentFailure, game]
+  );
+
+  const handlePunishmentMoveAttempt = useCallback(
+    (from: Square, to: Square) => {
+      if (!punishment.active || punishment.banner !== 'none') return;
+      if (isPromotionMove(punishment.fen, from, to)) {
+        if (settings.autoQueenPromotion) {
+          applyPunishmentAttempt(from, to, 'q');
+          return;
+        }
+        setPunishmentPendingPromo({ from, to, color: getTurn(punishment.fen) });
+        return;
+      }
+      applyPunishmentAttempt(from, to);
+    },
+    [punishment.active, punishment.banner, punishment.fen, settings.autoQueenPromotion, applyPunishmentAttempt]
+  );
 
   // Online beraberlik & rövanş olay dinleyicileri
   useEffect(() => {
@@ -500,6 +1097,9 @@ export function App() {
   const recordedGameRef = useRef<number>(0);
   useEffect(() => {
     if (game.gameResult.status !== 'finished') return;
+    if (blunderFlow.stage !== 'idle' || punishment.active || liveCoachEvaluating) {
+      return;
+    }
     if (recordedGameRef.current === gameSessionId) return;
     if (
       gameMetadata?.source === 'pgn' ||
@@ -528,7 +1128,9 @@ export function App() {
     const opponentName = isOnline
       ? (opponentProfile?.username ?? 'Online Rakip')
       : isBot && botMeta
-        ? `Bot (${botMeta.elo})`
+        ? botMeta.opponentType === 'coach'
+          ? `Koç Levy (${botMeta.elo})`
+          : `Bot (${botMeta.elo})`
         : 'Yerel Rakip';
     const opponentElo = isOnline
       ? (opponentProfile?.elo ?? DEFAULT_ELO)
@@ -689,6 +1291,7 @@ export function App() {
       setConnectionError(null);
     }
     setBotMeta(null);
+    resetLiveCoachSession(null);
     setGameMetadata(null);
     setLastEloDelta(null);
     setBoardFlipped(false);
@@ -706,6 +1309,7 @@ export function App() {
     supabaseConfigured,
     supabaseConfigError,
     resetClocksFor,
+    resetLiveCoachSession,
     timeControlId,
   ]);
 
@@ -717,63 +1321,134 @@ export function App() {
       setConnectionError(null);
     }
     if (botMeta) return;
-    const playerColor = resolveBotPlayerColor(preferredBotSide);
-    setBotMeta({
+    const preserveCustomFen =
+      game.startFen !== START_FEN && game.moves.length === 0;
+    const playerColor = preserveCustomFen
+      ? getTurn(game.startFen)
+      : resolveBotPlayerColor(preferredBotSide);
+    const nextMeta: BotMeta = {
+      opponentType: preferredBotOpponent,
       elo: preferredBotElo,
-      sideChoice: preferredBotSide,
+      sideChoice: preserveCustomFen ? playerColor : preferredBotSide,
       playerColor,
-    });
+    };
+    setBotMeta(nextMeta);
+    resetLiveCoachSession(nextMeta);
     setGameMetadata(null);
     setLastEloDelta(null);
     setBoardFlipped(false);
     setGameSessionId((n) => n + 1);
     resetClocksFor(timeControlId);
-    game.hydrateGame([], null);
+    if (!preserveCustomFen) {
+      game.hydrateGame([], null);
+    }
   }, [
     botMeta,
     game,
     onlineMeta,
+    preferredBotOpponent,
     preferredBotElo,
     preferredBotSide,
     resetClocksFor,
+    resetLiveCoachSession,
     timeControlId,
   ]);
+
+  const handleChangeBotOpponentType = useCallback(
+    (opponentType: BotOpponentType) => {
+      setPreferredBotOpponent(opponentType);
+      const sideChoice = botMeta?.sideChoice ?? preferredBotSide;
+      const elo = botMeta?.elo ?? preferredBotElo;
+      const preserveCustomFen =
+        game.startFen !== START_FEN && game.moves.length === 0;
+      const playerColor = preserveCustomFen
+        ? getTurn(game.startFen)
+        : resolveBotPlayerColor(sideChoice);
+      const nextMeta: BotMeta = {
+        opponentType,
+        elo,
+        sideChoice,
+        playerColor,
+      };
+      setBotMeta(nextMeta);
+      resetLiveCoachSession(nextMeta);
+      setGameMetadata(null);
+      setLastEloDelta(null);
+      setGameSessionId((n) => n + 1);
+      resetClocksFor(timeControlId);
+      if (!preserveCustomFen) {
+        game.hydrateGame([], null);
+      }
+    },
+    [
+      botMeta,
+      game,
+      preferredBotElo,
+      preferredBotSide,
+      resetClocksFor,
+      resetLiveCoachSession,
+      timeControlId,
+    ]
+  );
 
   const handleChangeBotElo = useCallback(
     (elo: BotElo) => {
       setPreferredBotElo(elo);
-      setBotMeta((prev) => {
-        const sideChoice = prev?.sideChoice ?? preferredBotSide;
-        return {
-          elo,
-          sideChoice,
-          playerColor: resolveBotPlayerColor(sideChoice),
-        };
-      });
+      const opponentType = botMeta?.opponentType ?? preferredBotOpponent;
+      const sideChoice = botMeta?.sideChoice ?? preferredBotSide;
+      const nextMeta: BotMeta = {
+        opponentType,
+        elo,
+        sideChoice,
+        playerColor: resolveBotPlayerColor(sideChoice),
+      };
+      setBotMeta(nextMeta);
+      resetLiveCoachSession(nextMeta);
       setGameMetadata(null);
       setLastEloDelta(null);
       setGameSessionId((n) => n + 1);
       resetClocksFor(timeControlId);
       game.hydrateGame([], null);
     },
-    [game, preferredBotSide, resetClocksFor, timeControlId]
+    [
+      botMeta,
+      game,
+      preferredBotOpponent,
+      preferredBotSide,
+      resetClocksFor,
+      resetLiveCoachSession,
+      timeControlId,
+    ]
   );
 
   const handleChangeBotSide = useCallback(
     (sideChoice: BotSideChoice) => {
       setPreferredBotSide(sideChoice);
-      setBotMeta((prev) => ({
-        elo: prev?.elo ?? preferredBotElo,
+      const opponentType = botMeta?.opponentType ?? preferredBotOpponent;
+      const elo = botMeta?.elo ?? preferredBotElo;
+      const nextMeta: BotMeta = {
+        opponentType,
+        elo,
         sideChoice,
         playerColor: resolveBotPlayerColor(sideChoice),
-      }));
+      };
+      setBotMeta(nextMeta);
+      resetLiveCoachSession(nextMeta);
       setGameMetadata(null);
       setLastEloDelta(null);
       setGameSessionId((n) => n + 1);
       resetClocksFor(timeControlId);
       game.hydrateGame([], null);
     },
-    [game, preferredBotElo, resetClocksFor, timeControlId]
+    [
+      botMeta,
+      game,
+      preferredBotOpponent,
+      preferredBotElo,
+      resetClocksFor,
+      resetLiveCoachSession,
+      timeControlId,
+    ]
   );
 
   const handleNewGame = useCallback(() => {
@@ -782,17 +1457,32 @@ export function App() {
     setGameSessionId((n) => n + 1);
     resetClocksFor(timeControlId);
     if (botMeta) {
-      setBotMeta((prev) =>
-        prev
-          ? {
-              ...prev,
-              playerColor: resolveBotPlayerColor(prev.sideChoice),
-            }
-          : null
-      );
+      const nextMeta: BotMeta = {
+        ...botMeta,
+        playerColor: resolveBotPlayerColor(botMeta.sideChoice),
+      };
+      setBotMeta(nextMeta);
+      resetLiveCoachSession(nextMeta);
+    } else {
+      resetLiveCoachSession(null);
     }
     game.handleNewGame();
-  }, [botMeta, game, resetClocksFor, timeControlId]);
+  }, [botMeta, game, resetClocksFor, resetLiveCoachSession, timeControlId]);
+
+  const handleTakebackWithCoach = useCallback(() => {
+    const prevLen = game.moves.length;
+    game.handleTakeback();
+    if (isLiveCoachMode) {
+      const removeCount =
+        botMeta && game.liveTurn === botMeta.playerColor && prevLen >= 2
+          ? 2
+          : 1;
+      const keepPly = Math.max(0, prevLen - removeCount);
+      setLiveReviewedMoves((prev) => prev.filter((m) => m.ply <= keepPly));
+      setRagePreviewReason(null);
+      prevRagePreviewRef.current = null;
+    }
+  }, [game, isLiveCoachMode, botMeta]);
 
   const handleCreateRoom = useCallback(() => {
     setActiveView('play');
@@ -1137,25 +1827,93 @@ export function App() {
     }
   }, [currentPuzzle, puzzleStep, applyPuzzleAttempt]);
 
-  const showEvalBar = activeView === 'play' && game.isReviewMode;
+  const showEvalBar =
+    activeView === 'play' && game.isReviewMode && !punishment.active;
   const gameMode: 'local' | 'bot' | 'online' = onlineMeta
     ? 'online'
     : botMeta
       ? 'bot'
       : 'local';
 
-  const baseOrientation: PieceColor =
-    activeView === 'puzzles'
+  const activePunishmentPuzzle = punishment.active
+    ? punishment.puzzles[punishment.index] ?? null
+    : null;
+  const punishmentPlayerColor: PieceColor = activePunishmentPuzzle
+    ? getTurn(activePunishmentPuzzle.fen)
+    : 'w';
+
+  const baseOrientation: PieceColor = punishment.active
+    ? punishmentPlayerColor
+    : activeView === 'puzzles'
       ? getTurn(currentPuzzle.fen)
       : (onlineMeta?.playerColor ?? botMeta?.playerColor ?? 'w');
-  const boardOrientation: PieceColor = boardFlipped
-    ? baseOrientation === 'w'
-      ? 'b'
-      : 'w'
-    : baseOrientation;
+  const boardOrientation: PieceColor =
+    boardFlipped && !punishment.active
+      ? baseOrientation === 'w'
+        ? 'b'
+        : 'w'
+      : baseOrientation;
 
   const topColor: PieceColor = boardOrientation === 'w' ? 'b' : 'w';
   const bottomColor: PieceColor = boardOrientation === 'w' ? 'w' : 'b';
+
+  // Canlı Koç Levy görünür ruh hali & yorum önceliği:
+  // 1) Kırmızı Lazer / Blunder Sorusu -> 2) Taş Dokunma Sarı Yıldırım Önizleme -> 3) Son Hamle Yorumu -> 4) Karşılama
+  const displayedLiveCoachFeedback: CoachFeedback | null = useMemo(() => {
+    if (!isLiveCoachMode || !botMeta) return null;
+    if (blunderFlow.stage !== 'idle' && blunderFlow.reason) {
+      return getLaserBlunderPromptFeedback(
+        blunderFlow.reason,
+        blunderFlow.moveSan,
+        blunderFlow.stage === 'laser'
+      );
+    }
+    if (ragePreviewReason) {
+      return getRagePreviewFeedback(ragePreviewReason);
+    }
+    return (
+      liveCoachFeedback ??
+      getLiveCoachWelcomeFeedback(botMeta.elo, botMeta.playerColor)
+    );
+  }, [isLiveCoachMode, botMeta, blunderFlow, ragePreviewReason, liveCoachFeedback]);
+
+  const liveCoachMood: CoachMood | null = useMemo(() => {
+    if (punishment.active) return 'rage_lightning';
+    if (!isLiveCoachMode) return null;
+    return displayedLiveCoachFeedback?.mood ?? 'welcome';
+  }, [punishment.active, isLiveCoachMode, displayedLiveCoachFeedback?.mood]);
+
+  const liveActiveReviewedMove: ReviewedMove | null = useMemo(() => {
+    if (!isLiveCoachMode || liveReviewedMoves.length === 0) return null;
+    // Seçili hamleye göre ya da en son analiz edilen oyuncu hamlesine göre göster
+    const exact = liveReviewedMoves.find((rm) => rm.ply === game.viewPly);
+    if (exact) return exact;
+    if (game.viewPly === game.moves.length) {
+      return liveReviewedMoves[liveReviewedMoves.length - 1] ?? null;
+    }
+    return null;
+  }, [isLiveCoachMode, liveReviewedMoves, game.viewPly, game.moves.length]);
+
+  const liveMoveBadgeOverlay: SquareBadgeOverlay | null = useMemo(() => {
+    if (!isLiveCoachMode || game.isReviewMode || blunderFlow.stage !== 'idle') {
+      return null;
+    }
+    if (!liveActiveReviewedMove) return null;
+    // Son 2 yarım-hamle içindeyse (oyuncu oynadıktan sonra Levy cevap verse bile) rozeti tahtada göster
+    const plyDiff = game.viewPly - liveActiveReviewedMove.ply;
+    if (plyDiff < 0 || plyDiff > 1) return null;
+    return {
+      square: liveActiveReviewedMove.move.to,
+      badge: BADGE_META[liveActiveReviewedMove.classification],
+      ply: liveActiveReviewedMove.ply,
+    };
+  }, [
+    isLiveCoachMode,
+    game.isReviewMode,
+    blunderFlow.stage,
+    liveActiveReviewedMove,
+    game.viewPly,
+  ]);
 
   const getPlayerStripProps = (color: PieceColor) => {
     const base = color === 'w' ? 'Beyaz' : 'Siyah';
@@ -1170,6 +1928,7 @@ export function App() {
         title:
           color === 'w' ? gameMetadata.whiteTitle : gameMetadata.blackTitle,
         eloDelta: null,
+        coachMood: null as CoachMood | null,
       };
     }
 
@@ -1180,12 +1939,14 @@ export function App() {
           label: `${user?.displayName ?? base} (Sen)`,
           rating: user ? user.ratings[tcConfig.category] : DEFAULT_ELO,
           eloDelta: lastEloDelta,
+          coachMood: null as CoachMood | null,
         };
       }
       return {
         label: opponentProfile?.username ?? `${base} (Rakip)`,
         rating: opponentProfile?.elo,
         eloDelta: null,
+        coachMood: null as CoachMood | null,
       };
     }
 
@@ -1196,20 +1957,25 @@ export function App() {
           label: `${user?.displayName ?? base} (Sen)`,
           rating: user ? user.ratings[tcConfig.category] : undefined,
           eloDelta: null,
+          coachMood: null as CoachMood | null,
         };
       }
+      const isCoach = botMeta.opponentType === 'coach';
       return {
-        label: `Bot`,
+        label: isCoach ? 'Koç Levy' : 'Bot',
         rating: botMeta.elo,
+        title: isCoach ? 'IM' : undefined,
         eloDelta: null,
+        coachMood: isCoach ? (liveCoachMood ?? 'welcome') : null,
       };
     }
 
     return {
-      label:
-        color === 'w' && user ? `${user.displayName} (Beyaz)` : base,
-      rating: color === 'w' && user ? user.ratings[tcConfig.category] : undefined,
+      label: color === 'w' && user ? `${user.displayName} (Beyaz)` : base,
+      rating:
+        color === 'w' && user ? user.ratings[tcConfig.category] : undefined,
       eloDelta: null,
+      coachMood: null as CoachMood | null,
     };
   };
 
@@ -1228,10 +1994,32 @@ export function App() {
   const botPanelInfo: BotPanelInfo | null =
     !onlineMeta && botMeta
       ? {
+          opponentType: botMeta.opponentType,
           elo: botMeta.elo,
           sideChoice: botMeta.sideChoice,
           playerColor: botMeta.playerColor,
           thinking: game.botThinking,
+        }
+      : null;
+
+  const blunderPromptActions =
+    blunderFlow.stage === 'prompt'
+      ? {
+          onAcceptRollback: handleAcceptBlunderRollback,
+          onRejectRollback: handleRejectBlunderRollback,
+        }
+      : null;
+
+  const punishmentPanelInfo: PunishmentPanelInfo | null =
+    punishment.active && activePunishmentPuzzle
+      ? {
+          active: true,
+          currentIndex: punishment.index,
+          totalPuzzles: punishment.puzzles.length,
+          puzzleTitle: activePunishmentPuzzle.title,
+          puzzleTheme: activePunishmentPuzzle.theme,
+          turnColor: punishmentPlayerColor,
+          onGiveUp: triggerPunishmentFailure,
         }
       : null;
 
@@ -1248,7 +2036,14 @@ export function App() {
         game.gameResult,
         game.startFen
       ),
-    [game.moves, gameMetadata, game.detectedOpening, tcConfig.label, game.gameResult, game.startFen]
+    [
+      game.moves,
+      gameMetadata,
+      game.detectedOpening,
+      tcConfig.label,
+      game.gameResult,
+      game.startFen,
+    ]
   );
 
   const puzzleMaterial = useMemo(
@@ -1258,12 +2053,34 @@ export function App() {
   const puzzleTurn = useMemo(() => getTurn(puzzleFen), [puzzleFen]);
   const puzzlePlayerColor = getTurn(currentPuzzle.fen);
 
+  const punishmentMaterial = useMemo(
+    () => getMaterialSummary(punishment.fen),
+    [punishment.fen]
+  );
+  const punishmentTurn = useMemo(
+    () => getTurn(punishment.fen),
+    [punishment.fen]
+  );
+
   const topProps = getPlayerStripProps(topColor);
   const bottomProps = getPlayerStripProps(bottomColor);
+  const whiteProps = getPlayerStripProps('w');
+  const blackProps = getPlayerStripProps('b');
+
+  const boardInteractive =
+    game.interactive &&
+    blunderFlow.stage === 'idle' &&
+    !liveCoachEvaluating &&
+    !punishment.active;
 
   return (
     <PieceStyleContext.Provider value={settings.pieceStyle}>
-      <div className="app-shell" data-board-theme={settings.boardTheme}>
+      <div
+        className={`app-shell${
+          punishment.active ? ' is-horror-punishment' : ''
+        }`}
+        data-board-theme={settings.boardTheme}
+      >
         <TopNav
           activeView={activeView}
           user={user}
@@ -1274,21 +2091,31 @@ export function App() {
           showCoordinates={settings.showCoordinates}
           soundEnabled={settings.soundEnabled}
           onSelectView={(v) => {
+            if (punishment.active) return;
             setActiveView(v);
             setBoardFlipped(false);
           }}
-          onOpenPgn={() => setPgnModalOpen(true)}
+          onOpenPgn={() => {
+            if (!punishment.active) setPgnModalOpen(true);
+          }}
           onOpenChessCom={() => {
+            if (punishment.active) return;
             setChessComDefaultUser(user?.chessComUsername);
             setChessComModalOpen(true);
           }}
-          onOpenSettings={() => setSettingsModalOpen(true)}
-          onOpenAccount={() => setAccountModalOpen(true)}
+          onOpenSettings={() => {
+            if (!punishment.active) setSettingsModalOpen(true);
+          }}
+          onOpenAccount={() => {
+            if (!punishment.active) setAccountModalOpen(true);
+          }}
           onChangeBoardTheme={handleChangeBoardTheme}
           onChangeColorScheme={setColorScheme}
           onToggleCoordinates={handleToggleCoordinates}
           onToggleSound={handleToggleSound}
-          onFlipBoard={() => setBoardFlipped((v) => !v)}
+          onFlipBoard={() => {
+            if (!punishment.active) setBoardFlipped((v) => !v);
+          }}
         />
 
         <main className={`workspace${showEvalBar ? '' : ' no-eval'}`}>
@@ -1300,7 +2127,57 @@ export function App() {
           )}
 
           <section className="board-column" aria-label="Satranç alanı">
-            {activeView === 'play' ? (
+            {punishment.active && activePunishmentPuzzle ? (
+              <>
+                <CapturedBar
+                  label="Koç Levy (Ceza Sınavı)"
+                  color={topColor}
+                  title="IM"
+                  coachMood="rage_lightning"
+                  isTurn={punishmentTurn === topColor}
+                  capturedPieces={
+                    topColor === 'w'
+                      ? punishmentMaterial.capturedByWhite
+                      : punishmentMaterial.capturedByBlack
+                  }
+                  advantage={
+                    topColor === 'w'
+                      ? Math.max(0, punishmentMaterial.whiteAdvantage)
+                      : Math.max(0, -punishmentMaterial.whiteAdvantage)
+                  }
+                />
+
+                <ChessBoard
+                  fen={punishment.fen}
+                  interactive={punishment.banner === 'none'}
+                  controllableSides={[punishmentPlayerColor]}
+                  orientation={boardOrientation}
+                  showCoordinates={settings.showCoordinates}
+                  showLegalMoves={settings.showLegalMoves}
+                  highlightLastMove={settings.highlightLastMove}
+                  animationSpeed={settings.animationSpeed}
+                  pieceStyle={settings.pieceStyle}
+                  lastMove={punishment.lastMove}
+                  onMoveAttempt={handlePunishmentMoveAttempt}
+                />
+
+                <CapturedBar
+                  label={`${user?.displayName ?? 'Sen'} — Bulmaca ${punishment.index + 1}/${punishment.puzzles.length}`}
+                  color={bottomColor}
+                  isTurn={punishmentTurn === bottomColor}
+                  capturedPieces={
+                    bottomColor === 'w'
+                      ? punishmentMaterial.capturedByWhite
+                      : punishmentMaterial.capturedByBlack
+                  }
+                  advantage={
+                    bottomColor === 'w'
+                      ? Math.max(0, punishmentMaterial.whiteAdvantage)
+                      : Math.max(0, -punishmentMaterial.whiteAdvantage)
+                  }
+                />
+              </>
+            ) : activeView === 'play' ? (
               <>
                 <CapturedBar
                   label={topProps.label}
@@ -1308,6 +2185,7 @@ export function App() {
                   rating={topProps.rating}
                   title={topProps.title}
                   eloDelta={topProps.eloDelta}
+                  coachMood={topProps.coachMood}
                   clockMs={clocks ? clocks[topColor] : null}
                   isTurn={
                     game.gameResult.status === 'playing' &&
@@ -1327,7 +2205,7 @@ export function App() {
 
                 <ChessBoard
                   fen={game.displayedFen}
-                  interactive={game.interactive}
+                  interactive={boardInteractive}
                   controllableSides={game.controllableSides}
                   orientation={boardOrientation}
                   showCoordinates={settings.showCoordinates}
@@ -1338,7 +2216,22 @@ export function App() {
                   lastMove={game.displayedLastMove}
                   bestMoveArrow={game.bestMoveArrow}
                   hintArrow={game.hintArrow}
-                  moveBadge={game.moveBadgeOverlay}
+                  moveBadge={
+                    game.isReviewMode
+                      ? game.moveBadgeOverlay
+                      : liveMoveBadgeOverlay
+                  }
+                  vaporizingSquare={
+                    blunderFlow.stage === 'laser' ? blunderFlow.square : null
+                  }
+                  hiddenPieceSquare={
+                    blunderFlow.stage === 'prompt' ? blunderFlow.square : null
+                  }
+                  onPieceInteract={
+                    isLiveCoachMode && !game.isReviewMode
+                      ? handleBoardPieceInteract
+                      : undefined
+                  }
                   onMoveAttempt={game.handleMoveAttempt}
                 />
 
@@ -1348,6 +2241,7 @@ export function App() {
                   rating={bottomProps.rating}
                   title={bottomProps.title}
                   eloDelta={bottomProps.eloDelta}
+                  coachMood={bottomProps.coachMood}
                   clockMs={clocks ? clocks[bottomColor] : null}
                   isTurn={
                     game.gameResult.status === 'playing' &&
@@ -1384,7 +2278,9 @@ export function App() {
                   <button
                     type="button"
                     className="btn btn-nav mobile-nav-btn mobile-nav-step"
-                    onClick={() => game.setViewPly(Math.max(0, game.viewPly - 1))}
+                    onClick={() =>
+                      game.setViewPly(Math.max(0, game.viewPly - 1))
+                    }
                     disabled={game.moves.length === 0 || game.viewPly <= 0}
                     aria-label="Önceki hamle"
                     title="Önceki hamle"
@@ -1479,7 +2375,9 @@ export function App() {
                       ? (user?.ratings.puzzle ?? puzzleGuestElo)
                       : currentPuzzle.rating
                   }
-                  isTurn={puzzleStatus !== 'solved' && puzzleTurn === bottomColor}
+                  isTurn={
+                    puzzleStatus !== 'solved' && puzzleTurn === bottomColor
+                  }
                   capturedPieces={
                     bottomColor === 'w'
                       ? puzzleMaterial.capturedByWhite
@@ -1495,7 +2393,7 @@ export function App() {
             )}
           </section>
 
-          {activeView === 'play' ? (
+          {activeView === 'play' || punishment.active ? (
             <SidePanel
               gameMode={gameMode}
               supabaseConfigured={supabaseConfigured}
@@ -1506,6 +2404,8 @@ export function App() {
               onlineRated={onlineRated}
               gameMetadata={gameMetadata}
               detectedOpening={game.detectedOpening}
+              whiteName={whiteProps.label}
+              blackName={blackProps.label}
               turn={game.liveTurn}
               resignSide={game.resignSide}
               gameResult={game.gameResult}
@@ -1517,6 +2417,14 @@ export function App() {
               reviewResult={game.reviewResult}
               activeReviewedMove={game.activeReviewedMove}
               coachFeedback={game.coachFeedback}
+              liveReviewedMoves={isLiveCoachMode ? liveReviewedMoves : null}
+              liveActiveReviewedMove={
+                isLiveCoachMode ? liveActiveReviewedMove : null
+              }
+              liveCoachFeedback={displayedLiveCoachFeedback}
+              liveCoachEvaluating={liveCoachEvaluating}
+              blunderPrompt={blunderPromptActions}
+              punishmentPanel={punishmentPanelInfo}
               hintLoading={game.hintLoading}
               incomingDrawOffer={incomingDrawOffer}
               outgoingDrawOffer={outgoingDrawOffer}
@@ -1527,6 +2435,7 @@ export function App() {
               onToggleOnlineRated={() => setOnlineRated((v) => !v)}
               onSelectLocalMode={switchToLocalMode}
               onSelectBotMode={switchToBotMode}
+              onChangeBotOpponentType={handleChangeBotOpponentType}
               onChangeBotElo={handleChangeBotElo}
               onChangeBotSide={handleChangeBotSide}
               onCreateRoom={handleCreateRoom}
@@ -1537,7 +2446,7 @@ export function App() {
               onSelectReviewDepth={game.selectReviewDepth}
               onStartReview={() => void game.startReview()}
               onCancelReview={game.cancelReview}
-              onTakeback={game.handleTakeback}
+              onTakeback={handleTakebackWithCoach}
               onRequestHint={() => void game.requestHint()}
               onOfferDraw={handleOfferDraw}
               onRespondDraw={handleRespondDraw}
@@ -1569,15 +2478,39 @@ export function App() {
           )}
         </main>
 
+        {/* Kırmızı Göz Lazeri Işını Portalı */}
+        <RedLaserOverlay
+          coords={
+            blunderFlow.stage === 'laser' ? blunderFlow.laserCoords : null
+          }
+        />
+
+        {/* Siyah-Beyaz Korku Atmosferi, GREAT / YOU ARE FAILURE & Site Bağlantı Hatası */}
+        <HorrorPunishmentOverlay
+          punishmentActive={punishment.active}
+          banner={punishment.banner}
+          solvedCount={punishment.solvedCount}
+          totalPuzzles={punishment.puzzles.length || 5}
+        />
+
         <PromotionDialog
           open={
-            game.pendingPromotion !== null || puzzlePendingPromo !== null
+            game.pendingPromotion !== null ||
+            puzzlePendingPromo !== null ||
+            punishmentPendingPromo !== null
           }
           color={
-            game.pendingPromotion?.color ?? puzzlePendingPromo?.color ?? 'w'
+            punishmentPendingPromo?.color ??
+            game.pendingPromotion?.color ??
+            puzzlePendingPromo?.color ??
+            'w'
           }
           onSelect={(piece) => {
-            if (puzzlePendingPromo) {
+            if (punishmentPendingPromo) {
+              const { from, to } = punishmentPendingPromo;
+              setPunishmentPendingPromo(null);
+              applyPunishmentAttempt(from, to, piece);
+            } else if (puzzlePendingPromo) {
               const { from, to } = puzzlePendingPromo;
               setPuzzlePendingPromo(null);
               applyPuzzleAttempt(from, to, piece);
@@ -1586,6 +2519,7 @@ export function App() {
             }
           }}
           onCancel={() => {
+            setPunishmentPendingPromo(null);
             setPuzzlePendingPromo(null);
             game.handleCancelPromotion();
           }}

@@ -39,7 +39,7 @@ button:disabled {
 .app-shell {
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: 164px minmax(0, 1fr);
   background: var(--bg-page);
 }
 
@@ -51,8 +51,8 @@ button:disabled {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 10px;
+  gap: 10px;
+  padding: 12px 9px;
   background: var(--bg-rail);
   border-right: 1px solid var(--border-subtle);
   z-index: 20;
@@ -300,25 +300,25 @@ button:disabled {
    ÇALIŞMA ALANI (TAHTA + EVAL + SAĞ PANEL)
    ============================================================ */
 .workspace {
-  --board-max: min(calc(100dvh - 122px), 656px);
+  --board-max: min(calc(100dvh - 104px), 748px);
   display: grid;
-  grid-template-columns: 26px minmax(300px, var(--board-max)) 368px;
-  gap: 14px;
+  grid-template-columns: 26px minmax(300px, var(--board-max)) clamp(376px, 28vw, 428px);
+  gap: 12px;
   justify-content: center;
   align-items: start;
   width: 100%;
-  padding: 14px 18px;
+  padding: 10px 16px;
   margin: 0 auto;
 }
 
 .workspace.no-eval {
-  grid-template-columns: minmax(300px, var(--board-max)) 368px;
+  grid-template-columns: minmax(300px, var(--board-max)) clamp(376px, 28vw, 428px);
 }
 
 .board-column {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -334,11 +334,11 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
-  padding: 4px 10px;
+  gap: 8px;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  padding: 3px 9px;
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
@@ -353,7 +353,7 @@ button:disabled {
 .player-identity {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
@@ -369,6 +369,16 @@ button:disabled {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.player-avatar-tile.is-coach-tile {
+  padding: 0;
+  overflow: visible;
+  border-color: var(--accent);
+}
+
+.player-avatar-tile.is-coach-tile .gotham-avatar-wrap {
+  border-radius: var(--radius-xs);
 }
 
 .turn-dot {
@@ -523,9 +533,9 @@ button:disabled {
 .eval-column {
   display: flex;
   flex-direction: column;
-  padding-top: 52px;
-  padding-bottom: 52px;
-  height: calc(var(--board-max) + 104px);
+  padding-top: 44px;
+  padding-bottom: 44px;
+  height: calc(var(--board-max) + 88px);
 }
 
 .eval-bar {
@@ -993,8 +1003,8 @@ button:disabled {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
-  height: calc(var(--board-max) + 104px);
-  min-height: 440px;
+  height: calc(var(--board-max) + 88px);
+  min-height: 460px;
 }
 
 .panel-header {
@@ -4645,5 +4655,777 @@ dialog.modal-dialog.modal-lg {
   .rail-tools-grid .icon-btn {
     min-inline-size: 26px;
     min-block-size: 26px;
+  }
+}
+
+
+/* ============================================================
+   CHESS.COM 2-GÖRSEL GAME REVIEW ÖLÇEKLENDİRME + GENİŞ KOÇ ALANI
+   ============================================================ */
+.review-top-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.review-top-toolbar .review-subtabs {
+  flex: 1;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.review-summary--moves {
+  padding: 10px 12px 10px;
+  gap: 9px;
+}
+
+/* 2. Görselde Koça çok daha fazla alan ver */
+.coach-card--review {
+  grid-template-columns: 94px minmax(0, 1fr);
+  gap: 11px;
+  min-height: 178px;
+  height: auto;
+}
+
+.coach-card--review .coach-avatar-frame {
+  width: 92px;
+  height: 92px;
+  border-radius: 13px;
+}
+
+.coach-card--review .coach-bubble {
+  padding: 10px 12px;
+  gap: 6px;
+  min-height: 174px;
+}
+
+.coach-card--review .coach-bubble::before {
+  top: 32px;
+}
+
+.coach-card--review .coach-bubble::after {
+  top: 33px;
+}
+
+.coach-card--review .coach-move-san {
+  font-size: 13.5px;
+}
+
+.coach-card--review .coach-headline {
+  font-size: 13px;
+}
+
+.coach-card--review .coach-comment {
+  font-size: 12.8px;
+  line-height: 1.44;
+}
+
+.coach-card--review .coach-tip,
+.coach-card--review .active-move-best {
+  font-size: 11.8px;
+}
+
+.coach-card--review .coach-video-el {
+  max-height: 205px;
+}
+
+.coach-card--live {
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px;
+  min-height: 136px;
+  height: auto;
+}
+
+.coach-card--live .coach-avatar-frame {
+  width: 82px;
+  height: 82px;
+}
+
+.coach-card--live .coach-bubble {
+  min-height: 130px;
+  padding: 9px 11px;
+}
+
+.coach-card--live .coach-comment {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.coach-card--overview {
+  grid-template-columns: 80px minmax(0, 1fr);
+  min-height: 126px;
+  height: auto;
+}
+
+.coach-card--overview .coach-avatar-frame {
+  width: 78px;
+  height: 78px;
+}
+
+/* 2. Görsel: Ana Sonraki Hamle CTA & 1. Görsel: İncelemeyi Başlat CTA */
+.review-next-cta {
+  width: 100%;
+  min-block-size: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.review-overview-cta-bar {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.review-start-cta {
+  width: 100%;
+  min-block-size: 42px;
+  font-size: 14.5px;
+  font-weight: 800;
+}
+
+/* Hamle Listesi Yuvası — Analizde (2. görsel) bilerek daha kompakt! */
+.move-list-slot {
+  flex: 1 1 110px;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.move-list-slot .move-list-container {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.move-list-slot--review {
+  flex: 1 1 120px;
+  min-height: 86px;
+  max-height: clamp(114px, 21dvh, 186px);
+}
+
+.move-list-slot--review .move-row {
+  padding: 0 4px;
+}
+
+.move-list-slot--review .move-btn {
+  min-block-size: 24px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.review-bottom-graph {
+  padding: 6px 12px 6px;
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.eval-graph-wrap.is-compact .eval-graph-svg {
+  height: 40px;
+}
+
+/* ============================================================
+   BOT / KOÇ LEVY RAKİP SEÇİCİ & CANLI KOÇ KARTI YUVASI
+   ============================================================ */
+.bot-opponent-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
+.bot-opponent-grid .bot-chip {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+}
+
+.bot-chip--coach.active {
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  color: var(--accent-on);
+}
+
+.live-coach-slot {
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   KOÇ LEVY SARI YILDIRIM & KIRMIZI LAZER ÖFKE STİLLERİ
+   ============================================================ */
+.coach-card.mood-rage_lightning .coach-avatar-frame {
+  border-color: #ffe600;
+  box-shadow:
+    0 0 0 2px rgba(255, 230, 0, 0.35),
+    0 0 18px rgba(255, 200, 0, 0.45);
+}
+
+.coach-card.mood-rage_laser .coach-avatar-frame {
+  border-color: #ff1e1e;
+  box-shadow:
+    0 0 0 2px rgba(255, 30, 30, 0.48),
+    0 0 22px rgba(255, 20, 20, 0.65);
+}
+
+.coach-card.mood-rage_lightning .coach-bubble {
+  border-color: light-dark(#c78b00, rgba(255, 214, 0, 0.72));
+  background: light-dark(#fff6cf, color-mix(in srgb, #ffe600 10%, var(--bg-elevated)));
+}
+
+.coach-card.mood-rage_lightning .coach-bubble::before {
+  border-right-color: light-dark(#c78b00, rgba(255, 214, 0, 0.72));
+}
+
+.coach-card.mood-rage_lightning .coach-bubble::after {
+  border-right-color: light-dark(#fff6cf, color-mix(in srgb, #ffe600 10%, var(--bg-elevated)));
+}
+
+.coach-card.mood-rage_laser .coach-bubble {
+  border-color: light-dark(#c62828, rgba(255, 36, 36, 0.85));
+  background: light-dark(#ffe5e5, color-mix(in srgb, #ff1e1e 14%, var(--bg-elevated)));
+}
+
+.coach-card.mood-rage_laser .coach-bubble::before {
+  border-right-color: light-dark(#c62828, rgba(255, 36, 36, 0.85));
+}
+
+.coach-card.mood-rage_laser .coach-bubble::after {
+  border-right-color: light-dark(#ffe5e5, color-mix(in srgb, #ff1e1e 14%, var(--bg-elevated)));
+}
+
+.coach-card.is-rage .coach-headline,
+.coach-card.is-rage .coach-welcome-title {
+  color: #9e5d00;
+  color: light-dark(#945600, #ffe047);
+  letter-spacing: 0.02em;
+}
+
+.coach-card.mood-rage_laser .coach-headline,
+.coach-card.mood-rage_laser .coach-welcome-title {
+  color: #b71c1c;
+  color: light-dark(#b71c1c, #ff5959);
+}
+
+.coach-ready-pill.is-rage-pill {
+  background: light-dark(#ffe066, rgba(255, 214, 0, 0.18));
+  border-color: light-dark(#b87b00, rgba(255, 214, 0, 0.7));
+  color: #6b3d00;
+  color: light-dark(#6b3d00, #ffe047);
+}
+
+.blunder-prompt-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 214, 0, 0.25);
+}
+
+.gotham-rage-head {
+  transform-origin: 200px 260px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gotham-avatar-wrap.mood-rage_lightning .gotham-rage-head {
+    animation: gotham-rage-tremble 460ms ease-in-out infinite;
+  }
+
+  .gotham-avatar-wrap.mood-rage_lightning .gotham-bolt-group-a {
+    animation: gotham-bolt-crackle 520ms ease-in-out infinite;
+  }
+
+  .gotham-avatar-wrap.mood-rage_lightning .gotham-bolt-group-b {
+    animation: gotham-bolt-crackle 520ms ease-in-out 240ms infinite;
+  }
+
+  .gotham-avatar-wrap.mood-rage_lightning .gotham-lightning-bg {
+    animation: gotham-bolt-crackle 680ms ease-in-out infinite;
+  }
+
+  .gotham-avatar-wrap.mood-rage_laser .gotham-laser-flare {
+    animation: gotham-laser-pulse 380ms ease-in-out infinite;
+  }
+}
+
+@keyframes gotham-rage-tremble {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-1.5px, 1px, 0);
+  }
+  50% {
+    transform: translate3d(1.5px, -1px, 0);
+  }
+  75% {
+    transform: translate3d(-1px, -1px, 0);
+  }
+}
+
+@keyframes gotham-bolt-crackle {
+  0%,
+  100% {
+    opacity: 0.96;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.52;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes gotham-laser-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.75;
+  }
+}
+
+/* ============================================================
+   KIRMIZI GÖZ LAZERİ & TAŞ BUHARLAŞTIRMA ANİMASYONU
+   ============================================================ */
+.red-laser-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.red-laser-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .red-laser-beams {
+    animation: laser-beam-strike 540ms ease-out forwards;
+  }
+
+  .red-laser-impact {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: laser-impact-burst 540ms ease-out forwards;
+  }
+}
+
+@keyframes laser-beam-strike {
+  0% {
+    opacity: 0.2;
+  }
+  15% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes laser-impact-burst {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.2;
+  }
+  25% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.square.scorched-square::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle,
+    rgba(255, 36, 36, 0.42) 0%,
+    rgba(20, 8, 8, 0.55) 62%,
+    transparent 92%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.scorch-mark {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(12, 10, 10, 0.85) 0%,
+    rgba(95, 18, 12, 0.45) 55%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 2;
+}
+
+.piece-wrapper.vaporizing {
+  z-index: 10;
+  pointer-events: none;
+  filter: brightness(2.4) saturate(2) drop-shadow(0 0 12px #ff1e1e);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .piece-wrapper.vaporizing {
+    animation: piece-vaporize-out 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+@keyframes piece-vaporize-out {
+  0% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  30% {
+    transform: scale(1.18) rotate(-8deg);
+    opacity: 0.95;
+  }
+  70% {
+    transform: scale(0.65) rotate(14deg) translateY(-10px);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(0.08) rotate(28deg) translateY(-22px);
+    opacity: 0;
+  }
+}
+
+/* ============================================================
+   KORKU CEZA MODU (SİYAH-BEYAZ, YÜKSEK KONTRAST, GREAT, FAILURE, ERR)
+   ============================================================ */
+.app-shell.is-horror-punishment .app-rail,
+.app-shell.is-horror-punishment .board-column {
+  filter: grayscale(1) contrast(1.58) brightness(0.88);
+  transition: filter 280ms ease;
+}
+
+.app-shell.is-horror-punishment .side-panel--punishment {
+  background: #0b0b0b;
+  border-color: #d8d8d8;
+  color: #f4f4f4;
+}
+
+.side-panel--punishment .punishment-header {
+  background: #000000;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.side-panel--punishment .punishment-pill {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  font-weight: 800;
+}
+
+.punishment-panel-body {
+  flex: 1;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.punishment-avatar-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.punishment-avatar-ring {
+  padding: 4px;
+  border-radius: 14px;
+  border: 2px solid #ffe600;
+  background: #0d0d0d;
+  box-shadow: 0 0 24px rgba(255, 230, 0, 0.38);
+}
+
+.punishment-speech {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: #141414;
+  color: #f0f0f0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.punishment-speech strong {
+  display: block;
+  margin-bottom: 4px;
+  letter-spacing: 0.06em;
+  color: #ffe600;
+}
+
+.punishment-speech p {
+  margin: 0;
+}
+
+.punishment-progress-dots {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.punishment-dot {
+  height: 30px;
+  border-radius: var(--radius-xs);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: #111111;
+  color: #8f8f8f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.punishment-dot.current {
+  border-color: #ffe600;
+  color: #ffe600;
+  background: #1f1d09;
+}
+
+.punishment-dot.solved {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #000000;
+}
+
+.punishment-meta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #141414;
+}
+
+.punishment-meta-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #a6a6a6;
+}
+
+.punishment-meta-title {
+  font-size: 14px;
+  color: #ffffff;
+}
+
+.punishment-meta-theme {
+  font-size: 12px;
+  color: #cccccc;
+}
+
+/* Siyah-beyaz CRT & Vignette korku katmanı */
+.horror-static-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      circle at center,
+      transparent 48%,
+      rgba(0, 0, 0, 0.72) 100%
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
+      rgba(0, 0, 0, 0.08) 2px,
+      rgba(0, 0, 0, 0.08) 3px
+    );
+}
+
+/* Korkutucu GREAT & YOU ARE FAILURE Ekranları */
+.horror-stamp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.86);
+  backdrop-filter: grayscale(1) contrast(1.6);
+}
+
+.horror-stamp-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 28px 36px;
+  text-align: center;
+}
+
+.horror-stamp-word {
+  font-family: var(--font-mono);
+  font-size: clamp(2.6rem, 8vw, 5.2rem);
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #ffffff;
+  text-shadow:
+    3px 0 0 rgba(255, 230, 0, 0.85),
+    -3px 0 0 rgba(255, 255, 255, 0.45),
+    0 0 28px rgba(255, 255, 255, 0.55);
+}
+
+.horror-stamp-word--failure {
+  color: #ff2626;
+  letter-spacing: 0.12em;
+  text-shadow:
+    3px 0 0 rgba(255, 255, 255, 0.7),
+    -3px 0 0 rgba(160, 0, 0, 0.9),
+    0 0 36px rgba(255, 20, 20, 0.75);
+}
+
+.horror-stamp-sub {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: #cfcfcf;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .horror-stamp-word {
+    animation: horror-word-slam 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+@keyframes horror-word-slam {
+  0% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Gerçekçi Tarayıcı Site Bağlantı Hatası Ekranı (Yenileme Gerektirir) */
+.site-conn-error-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #202124;
+  color: #e8eaed;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(48px, 14vh, 140px) 24px 32px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
+}
+
+.site-conn-error-box {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.site-conn-error-icon {
+  color: #9aa0a6;
+  margin-bottom: 6px;
+}
+
+.site-conn-error-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 500;
+  color: #e8eaed;
+}
+
+.site-conn-error-desc,
+.site-conn-error-hint {
+  margin: 0;
+  font-size: 14.5px;
+  color: #9aa0a6;
+  line-height: 1.5;
+}
+
+.site-conn-error-list {
+  margin: 0;
+  padding-left: 22px;
+  color: #9aa0a6;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.site-conn-error-code {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #9aa0a6;
+}
+
+.site-conn-error-actions {
+  margin-top: 14px;
+}
+
+.site-conn-reload-btn {
+  padding: 9px 20px;
+  border-radius: 6px;
+  border: 0;
+  background: #8ab4f8;
+  color: #202124;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.site-conn-reload-btn:hover {
+  background: #aecbfa;
+}
+
+@media (max-width: 680px) {
+  .coach-card--review,
+  .coach-card--live {
+    grid-template-columns: 72px minmax(0, 1fr);
+    min-height: 142px;
+  }
+
+  .coach-card--review .coach-avatar-frame,
+  .coach-card--live .coach-avatar-frame {
+    width: 70px;
+    height: 70px;
+  }
+
+  .coach-card--review .coach-avatar-frame .gotham-avatar-wrap,
+  .coach-card--live .coach-avatar-frame .gotham-avatar-wrap {
+    width: 64px !important;
+    height: 64px !important;
+  }
+
+  .move-list-slot--review {
+    max-height: 148px;
   }
 }

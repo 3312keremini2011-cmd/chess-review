@@ -12,6 +12,10 @@ import {
   scoreToWinPercentWhite,
   winPercentForColor,
 } from '../engine/classification';
+import {
+  detectCatastrophicRage,
+  type RageTriggerReason,
+} from '../engine/coachLive';
 
 /**
  * Koçun anlık yüz ifadesini ve görsel tepkisini belirleyen ruh hali.
@@ -27,7 +31,9 @@ export type CoachMood =
   | 'inaccuracy'
   | 'mistake'
   | 'blunder'
-  | 'checkmate';
+  | 'checkmate'
+  | 'rage_lightning'
+  | 'rage_laser';
 
 /**
  * Konuşma balonunda sesli olarak oynatılacak özel video klipleri.
@@ -904,6 +910,48 @@ export function evaluateTurkishCoachFeedback(
     };
   }
 
+  // 7.5 YIKICI FELAKET / ÖFKE KONTROLÜ (1-3 hamlede matı bozma, pat, mata yürüme, ağır çöküş)
+  const rageReason = detectCatastrophicRage({
+    fenBefore: ctx.fenBefore,
+    fenAfter: ctx.fenAfter,
+    moverColor: s.moverColor,
+    evalBefore: ctx.evalBefore,
+    evalAfter: ctx.evalAfter,
+    classification: ctx.classification,
+    winBeforeMover: s.winBefore,
+    winAfterMover: s.winAfter,
+    winLoss: ctx.winLoss,
+  });
+
+  if (rageReason) {
+    let rageHeadline: string;
+    let rageComment: string;
+    if (rageReason === 'stalemate') {
+      rageHeadline = 'KAZANILMIŞ MAÇTA PAT MI?!';
+      rageComment = `İNANAMIYORUM!! ${ctx.san} ile rakip şahı kilitleyip galibiyeti çöpe attın — PAT!${best && best !== ctx.san ? ` ${best} işi tertemiz bitiriyordu!` : ''}`;
+    } else if (rageReason === 'ruined_mate') {
+      rageHeadline = 'ZORUNLU MATI BOZDUN!!';
+      rageComment = `GÖZLERİME İNANAMIYORUM!! Tahtada ${s.mateBefore ?? '1-3'} hamlede zorunlu mat varken ${ctx.san} ile matı tamamen mahvettin!${best && best !== ctx.san ? ` ${best} oyunu anında bitiriyordu!` : ''}`;
+    } else if (rageReason === 'allowed_mate') {
+      const mateIn = s.mateAfter ? Math.abs(s.mateAfter) : 1;
+      rageHeadline =
+        mateIn === 1 ? 'TEK HAMLEDE MATA YÜRÜDÜN!!' : `${mateIn} HAMLEDE MAT VERDİN!!`;
+      rageComment = `NE YAPTIN?! ${ctx.san} doğrudan rakibin ${mateIn} hamlede zorunlu matına kapıyı açtı!${best && best !== ctx.san ? ` ${best} seni hayatta tutuyordu!` : ''}`;
+    } else {
+      rageHeadline = 'AKIL ALMAZ BLUNDER!!';
+      rageComment = `YOK ARTIK!! Kazanılmış konumda ${ctx.san} ile kendini tam bir felaketin içine attın!${best && best !== ctx.san ? ` ${best} ile rahatça kazanıyordun!` : ''}`;
+    }
+
+    return {
+      headline: rageHeadline,
+      comment: rageComment,
+      tip: formatBestTip(ctx.san, best, 'Oynaman gereken'),
+      mood: 'rage_lightning',
+      videoClip: null,
+      isRookSacrifice: false,
+    };
+  }
+
   // 8. HATA (MISTAKE ?)
   if (ctx.classification === 'mistake') {
     let comment: string;
@@ -988,6 +1036,109 @@ export function evaluateTurkishCoachFeedback(
     comment: blunderComment,
     tip: formatBestTip(ctx.san, best, 'Oynanması gereken'),
     mood: 'blunder',
+    videoClip: null,
+    isRookSacrifice: false,
+  };
+}
+
+/**
+ * Koç Levy'ye karşı canlı maç başlangıç karşılaması.
+ */
+export function getLiveCoachWelcomeFeedback(
+  elo: number,
+  playerColor: PieceColor
+): CoachFeedback {
+  const colorLabel = playerColor === 'w' ? 'Beyaz' : 'Siyah';
+  return {
+    headline: `Koç Levy (${elo} ELO) Hazır!`,
+    comment: `Karşımda ${colorLabel} taşlarla oynuyorsun. Her hamleni anında değerlendirip rozetini vereceğim — ama sakın matı bozma ya da göz göre göre blunder yapma!`,
+    tip: 'Hamlelerin tahtada ve listede anlık rozet alır.',
+    mood: 'welcome',
+    videoClip: null,
+    isRookSacrifice: false,
+  };
+}
+
+/**
+ * Koç Levy'ye karşı oynarken tehlikeli bir taşa dokunulduğunda gösterilen anlık sarı yıldırım uyarısı.
+ */
+export function getRagePreviewFeedback(reason: RageTriggerReason): CoachFeedback {
+  const headline =
+    reason === 'ruined_mate'
+      ? 'O TAŞA DOKUNMA!!'
+      : reason === 'stalemate'
+        ? 'SAKIN PAT YAPMA!!'
+        : reason === 'allowed_mate'
+          ? 'MATA GİDİYORSUN!!'
+          : 'BUNU GERÇEKTEN OYNAYACAK MISIN?!';
+  const comment =
+    reason === 'ruined_mate'
+      ? 'Tahtada zorunlu mat varken o taşı oynarsan her şeyi mahvedersin! Hemen bırak ve matı bul!'
+      : reason === 'stalemate'
+        ? 'Dur!! O hamle rakibi PAT yapıp kazanılmış oyunu hediye eder!'
+        : reason === 'allowed_mate'
+          ? 'Dikkat et! O taşı oynarsan şahını doğrudan matın önüne atıyorsun!'
+          : 'Gözlerim yanıyor... O hamle devasa bir blunder! Bir kez daha düşün!';
+
+  return {
+    headline,
+    comment,
+    tip: 'Taşı bırakırsan sakinleşirim...',
+    mood: 'rage_lightning',
+    videoClip: null,
+    isRookSacrifice: false,
+  };
+}
+
+/**
+ * Kırmızı lazerle taş yok edildikten sonra gösterilen Blunder Geri Alma sorusu.
+ */
+export function getLaserBlunderPromptFeedback(
+  reason: RageTriggerReason,
+  moveSan: string,
+  laserFiring: boolean
+): CoachFeedback {
+  const reasonLine =
+    reason === 'ruined_mate'
+      ? `${moveSan} ile zorunlu matı tamamen bozdun!`
+      : reason === 'stalemate'
+        ? `${moveSan} ile kazanılmış maçta PAT yaptın!`
+        : reason === 'allowed_mate'
+          ? `${moveSan} ile rakibe zorunlu mat verdin!`
+          : `${moveSan} affedilmez bir blunder oldu!`;
+
+  return {
+    headline: laserFiring ? 'TAŞ YOK EDİLİYOR!!' : 'BLUNDER YAPTIN!!',
+    comment: laserFiring
+      ? `${reasonLine} O taş tahtada kalmayı hak etmiyor!!`
+      : `${reasonLine} Önceki hamlene dönmek ister misin?`,
+    tip: laserFiring
+      ? undefined
+      : 'Hayır dersen 5 mat bulmacasıyla kendini kanıtlaman gerekecek...',
+    mood: laserFiring ? 'rage_laser' : 'rage_lightning',
+    videoClip: null,
+    isRookSacrifice: false,
+  };
+}
+
+export function getPostRollbackFeedback(fromPunishment = false): CoachFeedback {
+  if (fromPunishment) {
+    return {
+      headline: '5/5 — Hayatta Kaldın!',
+      comment:
+        'Fena değil... Beş mat bulmacasını da geçtin. Blunder yapmadan önceki pozisyona geri döndün — bu sefer doğru hamleyi oyna!',
+      tip: 'Sıra sende. Dikkatli ol!',
+      mood: 'great',
+      videoClip: null,
+      isRookSacrifice: false,
+    };
+  }
+  return {
+    headline: 'Akıllıca Karar.',
+    comment:
+      'Önceki pozisyona geri döndük. Derin bir nefes al, şah güvenliğini ve mat yollarını kontrol edip tekrar dene.',
+    tip: 'Doğru hamleyi bulabilirsin!',
+    mood: 'good',
     videoClip: null,
     isRookSacrifice: false,
   };

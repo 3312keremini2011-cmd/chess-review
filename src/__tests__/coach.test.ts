@@ -7,9 +7,17 @@ import {
 import {
   COACH_VIDEO_ASSETS,
   evaluateTurkishCoachFeedback,
+  getLaserBlunderPromptFeedback,
+  getLiveCoachWelcomeFeedback,
+  getRagePreviewFeedback,
   getReviewWelcomeFeedback,
   turkishCoachProvider,
 } from '../extensions/coach';
+import {
+  detectCatastrophicRage,
+  inspectTouchedPieceDanger,
+  selectPunishmentPuzzles,
+} from '../engine/coachLive';
 import { createEmptyBadgeCounts } from '../engine/badges';
 import type {
   GameReviewResult,
@@ -290,5 +298,133 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
     });
     expect(typeof legacyComment).toBe('string');
     expect((legacyComment as string).length).toBeGreaterThan(20);
+  });
+
+  it('analizde 1–3 hamlede matı bozma, kazanılmış konumda pat ve rakibe mat verme durumlarında rage_lightning (sarı yıldırım) mimiğini tetikler', () => {
+    // 1) 1 hamlede mat varken matı bozma
+    const mateFen = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
+    const ruinedMove = applyMove(mateFen, { from: 'd1', to: 'd2' }, 41)!;
+    const ruinedFb = evaluateTurkishCoachFeedback({
+      ply: ruinedMove.ply,
+      san: ruinedMove.san,
+      uci: ruinedMove.uci,
+      fenBefore: ruinedMove.fenBefore,
+      fenAfter: ruinedMove.fenAfter,
+      bestMoveUci: 'd1d8',
+      bestMoveSan: 'Rd8#',
+      classification: 'blunder',
+      winLoss: 45,
+      evalBefore: { type: 'mate', value: 1 },
+      evalAfter: { type: 'cp', value: 50 },
+      move: ruinedMove,
+      winBeforeMover: 100,
+      winAfterMover: 55,
+    });
+    expect(ruinedFb.mood).toBe('rage_lightning');
+    expect(ruinedFb.headline).toContain('MAT');
+
+    // 2) Kazanılmış konumda pat (stalemate) yapma: K+Q vs K -> Qb6 pat!
+    const stalemateFen = '7k/8/5K2/8/8/1Q6/8/8 w - - 0 1';
+    const stalemateMove = applyMove(stalemateFen, { from: 'b3', to: 'g3' }, 51);
+    // Kesin pat konumu: Siyah şah a8, Beyaz şah c7, Beyaz vezir b5 -> Qb6 pat!
+    const exactStaleFen = 'k7/2K5/8/1Q6/8/8/8/8 w - - 0 1';
+    const staleMove = applyMove(exactStaleFen, { from: 'b5', to: 'b6' }, 51)!;
+    expect(stalemateMove).not.toBeNull();
+    expect(
+      detectCatastrophicRage({
+        fenBefore: staleMove.fenBefore,
+        fenAfter: staleMove.fenAfter,
+        moverColor: 'w',
+        evalBefore: { type: 'mate', value: 2 },
+        evalAfter: { type: 'cp', value: 0 },
+      })
+    ).toBe('stalemate');
+
+    const staleFb = evaluateTurkishCoachFeedback({
+      ply: staleMove.ply,
+      san: staleMove.san,
+      uci: staleMove.uci,
+      fenBefore: staleMove.fenBefore,
+      fenAfter: staleMove.fenAfter,
+      bestMoveUci: 'b5b8',
+      bestMoveSan: 'Qb8#',
+      classification: 'blunder',
+      winLoss: 50,
+      evalBefore: { type: 'mate', value: 1 },
+      evalAfter: { type: 'cp', value: 0 },
+      move: staleMove,
+    });
+    expect(staleFb.mood).toBe('rage_lightning');
+    expect(staleFb.headline).toContain('PAT');
+
+    // 3) Rakibe 1 hamlede mat verme
+    const allowMateFen = '6k1/5ppp/8/8/8/8/4rPPP/3R2K1 w - - 0 1';
+    const allowMateMove = applyMove(allowMateFen, { from: 'd1', to: 'd2' }, 41)!;
+    const allowMateFb = evaluateTurkishCoachFeedback({
+      ply: allowMateMove.ply,
+      san: allowMateMove.san,
+      uci: allowMateMove.uci,
+      fenBefore: allowMateMove.fenBefore,
+      fenAfter: allowMateMove.fenAfter,
+      bestMoveUci: 'g1f1',
+      bestMoveSan: 'Kf1',
+      classification: 'blunder',
+      winLoss: 55,
+      evalBefore: { type: 'cp', value: 40 },
+      evalAfter: { type: 'mate', value: -1 },
+      move: allowMateMove,
+    });
+    expect(allowMateFb.mood).toBe('rage_lightning');
+  });
+
+  it('canlı Koç Levy maçında taşa dokunma/sürükleme tehlikesini (mat bozma, pat, mat yeme) anında tespit eder', () => {
+    // 1) Arka sıra matı (Rd8#) varken şaha (g1) dokunursan matı bozuyor -> ruined_mate!
+    const mateIn1Fen = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
+    expect(inspectTouchedPieceDanger(mateIn1Fen, 'g1', null, null)).toBe(
+      'ruined_mate'
+    );
+    // Kaleye (d1) dokunup d8'e getirirsen güvenli (null), d2'ye getirirsen mat bozulur!
+    expect(inspectTouchedPieceDanger(mateIn1Fen, 'd1', 'd8', null)).toBeNull();
+    expect(inspectTouchedPieceDanger(mateIn1Fen, 'd1', 'd2', null)).toBe(
+      'ruined_mate'
+    );
+
+    // 2) Kazanılmış konumda pat karesine (b6) sürükleme -> stalemate / ruined_mate
+    const staleFen = 'k7/2K5/8/8/8/8/8/1Q6 w - - 0 1';
+    // Burada Qb8# ve Qa1# yok (b1'den b7# var ama b6 pat!)
+    const dangerOnB6 = inspectTouchedPieceDanger(staleFen, 'b1', 'b6', null);
+    expect(dangerOnB6).not.toBeNull();
+
+    // 3) Arka sırayı koruyan tek taş olan f2 piyonunu/kaleyi oynayarak rakibe Re1# vermek -> allowed_mate!
+    const defendBackRankFen = '6k1/5ppp/8/8/8/8/4rPPP/3R2K1 w - - 0 1';
+    // d1 kalesini d2'ye götürmek Re1# verir!
+    expect(inspectTouchedPieceDanger(defendBackRankFen, 'd1', 'd2', null)).toBe(
+      'allowed_mate'
+    );
+    // d1'den d8'e gitmek ise mat eder (güvenli!)
+    expect(
+      inspectTouchedPieceDanger(defendBackRankFen, 'd1', 'd8', null)
+    ).toBeNull();
+
+    // Canlı karşılama & lazer uyarı yardımcıları
+    expect(getLiveCoachWelcomeFeedback(1200, 'w').mood).toBe('welcome');
+    expect(getRagePreviewFeedback('ruined_mate').mood).toBe('rage_lightning');
+    expect(getLaserBlunderPromptFeedback('stalemate', 'Qb6', true).mood).toBe(
+      'rage_laser'
+    );
+    expect(getLaserBlunderPromptFeedback('stalemate', 'Qb6', false).mood).toBe(
+      'rage_lightning'
+    );
+  });
+
+  it('ceza modu için 5 adet farklı ve 1–2 hamlede mat olan bulmaca seçer', () => {
+    const selected = selectPunishmentPuzzles(5);
+    expect(selected).toHaveLength(5);
+    const ids = new Set(selected.map((p) => p.id));
+    expect(ids.size).toBe(5);
+    for (const pz of selected) {
+      expect(pz.expectsCheckmate).toBe(true);
+      expect(pz.solutionUci.length).toBeLessThanOrEqual(3);
+    }
   });
 });

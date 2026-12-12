@@ -6,31 +6,19 @@ import type {
 import type { CoachFeedback } from '../extensions/coach';
 import { BADGE_META, BADGE_ORDER } from '../engine/badges';
 import { SINGLE_REVIEW_DEPTHS } from '../engine/gameReview';
-import { BadgeIcon } from './Icons';
+import { BadgeIcon, NextMoveIcon } from './Icons';
 import { CoachCard } from './CoachCard';
 
-interface ReviewSummaryProps {
-  review: GameReviewResult;
-  reviewDepth: SingleReviewDepth;
-  isReanalyzing?: boolean;
-  activeReviewedMove: ReviewedMove | null;
-  activePly?: number;
-  coachFeedback?: CoachFeedback | null;
-  openingName?: string | null;
-  activeTab: 'moves' | 'badges';
-  onSelectTab: (tab: 'moves' | 'badges') => void;
-  onSelectDepth: (depth: SingleReviewDepth) => void;
-  onSelectPly?: (ply: number) => void;
-}
-
-function EvalAdvantageGraph({
+export function EvalAdvantageGraph({
   review,
   activePly = 0,
   onSelectPly,
+  compact = false,
 }: {
   review: GameReviewResult;
   activePly?: number;
   onSelectPly?: (ply: number) => void;
+  compact?: boolean;
 }) {
   const points = [
     review.startEval.winPercentWhite,
@@ -39,7 +27,7 @@ function EvalAdvantageGraph({
   if (points.length < 2) return null;
 
   const w = 320;
-  const h = 50;
+  const h = compact ? 42 : 52;
   const denom = Math.max(1, points.length - 1);
 
   const coords = points.map((winPct, idx) => {
@@ -58,7 +46,7 @@ function EvalAdvantageGraph({
   const activeCoord = coords[Math.min(activePly, coords.length - 1)];
 
   return (
-    <div className="eval-graph-wrap">
+    <div className={`eval-graph-wrap${compact ? ' is-compact' : ''}`}>
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="eval-graph-svg"
@@ -120,8 +108,12 @@ function EvalAdvantageGraph({
 
 export function ReviewBadgeBreakdown({
   review,
+  whiteName = 'Beyaz',
+  blackName = 'Siyah',
 }: {
   review: GameReviewResult;
+  whiteName?: string;
+  blackName?: string;
 }) {
   return (
     <div className="badge-table-scroll">
@@ -129,8 +121,8 @@ export function ReviewBadgeBreakdown({
         <thead>
           <tr>
             <th>Sınıf</th>
-            <th>Beyaz</th>
-            <th>Siyah</th>
+            <th title={whiteName}>{whiteName}</th>
+            <th title={blackName}>{blackName}</th>
           </tr>
         </thead>
         <tbody>
@@ -141,7 +133,11 @@ export function ReviewBadgeBreakdown({
             return (
               <tr
                 key={cls}
-                className={cls === 'brilliant' && (wCount > 0 || bCount > 0) ? 'row-brilliant' : undefined}
+                className={
+                  cls === 'brilliant' && (wCount > 0 || bCount > 0)
+                    ? 'row-brilliant'
+                    : undefined
+                }
               >
                 <td>
                   <span className="badge-name-cell">
@@ -168,14 +164,39 @@ export function ReviewBadgeBreakdown({
   );
 }
 
+interface ReviewSummaryProps {
+  review: GameReviewResult;
+  reviewDepth: SingleReviewDepth;
+  isReanalyzing?: boolean;
+  activeReviewedMove: ReviewedMove | null;
+  activePly?: number;
+  totalMoves: number;
+  coachFeedback?: CoachFeedback | null;
+  openingName?: string | null;
+  whiteName?: string;
+  blackName?: string;
+  activeTab: 'overview' | 'moves' | 'badges';
+  onSelectTab: (tab: 'overview' | 'moves' | 'badges') => void;
+  onSelectDepth: (depth: SingleReviewDepth) => void;
+  onSelectPly?: (ply: number) => void;
+}
+
+/**
+ * Chess.com Game Review düzeni (1. görsel Özet + 2. görsel Hamle İncelemesi):
+ * - Hamle incelemesinde (2. görsel) Koç Levy çok daha geniş yer kaplar, altında ana
+ *   "Sonraki" düğmesi bulunur ve hamle listesi daha kompakt tutulur.
+ */
 export function ReviewSummary({
   review,
   reviewDepth,
   isReanalyzing = false,
   activeReviewedMove,
   activePly = 0,
+  totalMoves,
   coachFeedback,
   openingName,
+  whiteName = 'Beyaz',
+  blackName = 'Siyah',
   activeTab,
   onSelectTab,
   onSelectDepth,
@@ -183,15 +204,51 @@ export function ReviewSummary({
 }: ReviewSummaryProps) {
   const totalBrilliants =
     review.white.counts.brilliant + review.black.counts.brilliant;
+  const canGoNext = activePly < totalMoves;
 
   return (
-    <div className="review-summary">
-      {/* Derinlik Seçici (Hızlı 12 / Derin 15) — diğer derinliğe geçince anında yeniden analiz */}
-      <div className="review-depth-bar">
-        <span className="review-depth-label">
-          Derinlik
-          <span className="review-depth-active-tag mono">D{review.depth}</span>
-        </span>
+    <div className={`review-summary review-summary--${activeTab}`}>
+      {/* Üst Kompakt Çubuk: Sekmeler (Özet / İncele / Rozetler) + Derinlik (D12 / D15) */}
+      <div className="review-top-toolbar">
+        <div
+          className="review-subtabs"
+          role="tablist"
+          aria-label="Analiz görünümü"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'overview'}
+            className={`review-subtab-btn${activeTab === 'overview' ? ' active' : ''}`}
+            onClick={() => onSelectTab('overview')}
+          >
+            Özet
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'moves'}
+            className={`review-subtab-btn${activeTab === 'moves' ? ' active' : ''}`}
+            onClick={() => onSelectTab('moves')}
+          >
+            İncele
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'badges'}
+            className={`review-subtab-btn${activeTab === 'badges' ? ' active' : ''}`}
+            onClick={() => onSelectTab('badges')}
+          >
+            <span>Rozet</span>
+            {totalBrilliants > 0 && (
+              <span className="subtab-brilliant-dot" title="Parlak hamle bulundu">
+                !!
+              </span>
+            )}
+          </button>
+        </div>
+
         <div
           className="depth-selector depth-selector--compact"
           role="group"
@@ -213,74 +270,67 @@ export function ReviewSummary({
                     : `${opt.label} ile analiz edildi`
                 }
               >
-                {opt.label}
+                D{opt.depth}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* GothamChess (Koç Levy) Avatarı + Konuşma Balonu + Özel Video Oynatıcı */}
+      {/* GothamChess (Koç Levy) — İncele modunda ekstra geniş alan! */}
       <CoachCard
         review={review}
-        activeReviewedMove={activeReviewedMove}
-        coachFeedback={coachFeedback ?? null}
+        activeReviewedMove={activeTab === 'overview' ? null : activeReviewedMove}
+        coachFeedback={activeTab === 'overview' ? null : (coachFeedback ?? null)}
         openingName={openingName}
+        variant={activeTab === 'moves' ? 'review' : 'overview'}
       />
 
-      {/* Doğruluk Kartları */}
-      <div className="accuracy-grid">
-        <div className="accuracy-card accuracy-white">
-          <span className="accuracy-label">Beyaz Doğruluk</span>
-          <span className="accuracy-value">
-            %{review.white.accuracy.toFixed(1)}
-          </span>
-        </div>
-        <div className="accuracy-card accuracy-black">
-          <span className="accuracy-label">Siyah Doğruluk</span>
-          <span className="accuracy-value">
-            %{review.black.accuracy.toFixed(1)}
-          </span>
-        </div>
-      </div>
-
-      {/* Tıklanabilir Avantaj Grafiği */}
-      <EvalAdvantageGraph
-        review={review}
-        activePly={activePly}
-        onSelectPly={onSelectPly}
-      />
-
-      {/* İnceleme Alt Sekmeleri (Hamleler / Rozet Dağılımı) */}
-      <div
-        className="review-subtabs"
-        role="tablist"
-        aria-label="Analiz görünümü"
-      >
+      {/* 2. Görsel Tarzı Ana "Sonraki" Düğmesi (İncele görünümünde Koçun hemen altında) */}
+      {activeTab === 'moves' && onSelectPly && (
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === 'moves'}
-          className={`review-subtab-btn${activeTab === 'moves' ? ' active' : ''}`}
-          onClick={() => onSelectTab('moves')}
+          className="btn btn-primary review-next-cta"
+          disabled={!canGoNext}
+          onClick={() => onSelectPly(Math.min(totalMoves, activePly + 1))}
         >
-          Hamleler
+          <span>{canGoNext ? 'Sonraki Hamle' : 'Analiz Tamamlandı'}</span>
+          {canGoNext && <NextMoveIcon size={16} />}
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'badges'}
-          className={`review-subtab-btn${activeTab === 'badges' ? ' active' : ''}`}
-          onClick={() => onSelectTab('badges')}
-        >
-          <span>Rozetler</span>
-          {totalBrilliants > 0 && (
-            <span className="subtab-brilliant-dot" title="Parlak hamle bulundu">
-              !!
-            </span>
-          )}
-        </button>
-      </div>
+      )}
+
+      {/* 1. Görsel Tarzı Özet Görünümü: Grafik + Doğruluk Kartları + Rozet Özeti */}
+      {activeTab === 'overview' && (
+        <>
+          <EvalAdvantageGraph
+            review={review}
+            activePly={activePly}
+            onSelectPly={(ply) => {
+              onSelectPly?.(ply);
+              onSelectTab('moves');
+            }}
+          />
+
+          <div className="accuracy-grid">
+            <div className="accuracy-card accuracy-white">
+              <span className="accuracy-label" title={whiteName}>
+                {whiteName}
+              </span>
+              <span className="accuracy-value">
+                %{review.white.accuracy.toFixed(1)}
+              </span>
+            </div>
+            <div className="accuracy-card accuracy-black">
+              <span className="accuracy-label" title={blackName}>
+                {blackName}
+              </span>
+              <span className="accuracy-value">
+                %{review.black.accuracy.toFixed(1)}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

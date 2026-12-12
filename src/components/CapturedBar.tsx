@@ -1,7 +1,9 @@
 import type { PieceColor, PieceType } from '../types/chess';
+import type { CoachMood } from '../extensions/coach';
 import { formatClockMs } from '../core/eloRating';
 import { PieceIcon } from './PieceIcon';
 import { SideSwatchIcon } from './Icons';
+import { GothamCoachAvatar } from './GothamCoachAvatar';
 
 interface CapturedBarProps {
   label: string;
@@ -13,6 +15,7 @@ interface CapturedBarProps {
   title?: string;
   eloDelta?: number | null;
   clockMs?: number | null;
+  coachMood?: CoachMood | null;
 }
 
 export function CapturedBar({
@@ -25,6 +28,7 @@ export function CapturedBar({
   title,
   eloDelta,
   clockMs,
+  coachMood,
 }: CapturedBarProps) {
   const capturedColor: PieceColor = color === 'w' ? 'b' : 'w';
   const showClock = typeof clockMs === 'number' && Number.isFinite(clockMs);
@@ -33,8 +37,16 @@ export function CapturedBar({
   return (
     <div className={`player-strip${isTurn ? ' is-turn' : ''}`}>
       <div className="player-identity">
-        <span className="player-avatar-tile" aria-hidden="true">
-          <SideSwatchIcon color={color} size={16} />
+        <span
+          className={`player-avatar-tile${coachMood ? ' is-coach-tile' : ''}`}
+          data-coach-mini-avatar={coachMood ? 'true' : undefined}
+          aria-hidden="true"
+        >
+          {coachMood ? (
+            <GothamCoachAvatar mood={coachMood} size={28} />
+          ) : (
+            <SideSwatchIcon color={color} size={15} />
+          )}
           <span className={`turn-dot${isTurn ? ' active' : ''}`} />
         </span>
         <div className="player-name-block">

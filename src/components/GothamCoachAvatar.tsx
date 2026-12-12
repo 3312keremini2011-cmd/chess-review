@@ -19,6 +19,10 @@ const MOOD_ARIA_LABELS: Record<CoachMood, string> = {
   mistake: 'Koç Levy hata karşısında endişeli bakıyor',
   blunder: 'Koç Levy büyük hata karşısında dehşet içinde şaşkın',
   checkmate: 'Koç Levy şah matı zafer gülümsemesiyle kutluyor',
+  rage_lightning:
+    'Koç Levy karanlık öfke halinde, gözlerinden sarı yıldırımlar fışkırıyor',
+  rage_laser:
+    'Koç Levy karanlık öfke halinde, gözlerinden kırmızı lazer ışını ateşliyor',
 };
 
 const MOOD_BG_COLORS: Record<CoachMood, { base: string; glow: string }> = {
@@ -33,12 +37,14 @@ const MOOD_BG_COLORS: Record<CoachMood, { base: string; glow: string }> = {
   mistake: { base: '#3A281C', glow: '#E58F32' },
   blunder: { base: '#3C1E1E', glow: '#E2554F' },
   checkmate: { base: '#342A1B', glow: '#F0A420' },
+  rage_lightning: { base: '#141311', glow: '#FFE600' },
+  rage_laser: { base: '#140808', glow: '#FF1E1E' },
 };
 
 /**
  * Kullanıcının GothamChess (Levy Rozman) SVG portresi üzerine kurulu,
- * her hamle sınıflandırmasına göre yüz mimikleri (kaş, göz, gözbebeği, ağız,
- * sakal/çene, gözlük parlaması, ter damlası, enerji kıvılcımı) değişen koç avatarı.
+ * her hamle sınıflandırmasına göre yüz mimikleri ve ağır hatalarda
+ * gemini-svg(1).svg tabanlı sarı yıldırımlı / kırmızı lazerli öfke formunu çizen koç avatarı.
  */
 export function GothamCoachAvatar({
   mood,
@@ -51,9 +57,534 @@ export function GothamCoachAvatar({
   const hairClipId = `${uid}-hairClip`;
   const faceClipId = `${uid}-faceClip`;
   const auraGradId = `${uid}-auraGrad`;
+  const darkBgId = `${uid}-darkBg`;
+  const crimsonHoodieId = `${uid}-crimsonHoodie`;
+  const eyeBagGradId = `${uid}-eyeBagGrad`;
+  const bottomFadeId = `${uid}-bottomFade`;
+  const gauntFaceClipId = `${uid}-gauntFaceClip`;
+  const eyeGlowId = `${uid}-eyeGlow`;
+  const boltGlowFilterId = `${uid}-boltGlow`;
 
   const palette = MOOD_BG_COLORS[mood];
   const ariaLabel = MOOD_ARIA_LABELS[mood];
+
+  // Öfke formu: gemini-svg(1).svg karanlık portre + gözlerden sarı yıldırımlar / kırmızı lazer
+  if (mood === 'rage_lightning' || mood === 'rage_laser') {
+    const isLaser = mood === 'rage_laser';
+    const eyeCore = isLaser ? '#FFFFFF' : '#FFFDE7';
+    const eyeMid = isLaser ? '#FF2424' : '#FFE600';
+    const eyeOuter = isLaser ? '#D90000' : '#FF9900';
+
+    return (
+      <div
+        className={`gotham-avatar-wrap mood-${mood}${className ? ` ${className}` : ''}`}
+        style={{ width: size, height: size }}
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 400 400"
+          width={size}
+          height={size}
+          role="img"
+          aria-label={ariaLabel}
+          className="gotham-avatar-svg gotham-rage-svg"
+        >
+          <title>{ariaLabel}</title>
+          <defs>
+            <radialGradient id={darkBgId} cx="50%" cy="46%" r="62%">
+              <stop offset="0%" stopColor={isLaser ? '#361616' : '#2B2825'} />
+              <stop offset="68%" stopColor={isLaser ? '#210E0E' : '#1E1C1A'} />
+              <stop offset="100%" stopColor="#141311" />
+            </radialGradient>
+
+            <linearGradient id={crimsonHoodieId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#8B0B0D" />
+              <stop offset="60%" stopColor="#690608" />
+              <stop offset="100%" stopColor="#380304" />
+            </linearGradient>
+
+            <radialGradient id={eyeBagGradId} cx="50%" cy="55%" r="55%">
+              <stop offset="0%" stopColor="#785247" stopOpacity="0.72" />
+              <stop offset="65%" stopColor="#9A6E60" stopOpacity="0.45" />
+              <stop offset="100%" stopColor="#F5C9B2" stopOpacity="0" />
+            </radialGradient>
+
+            <linearGradient id={bottomFadeId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#141311" stopOpacity="0" />
+              <stop offset="100%" stopColor="#141311" stopOpacity="0.75" />
+            </linearGradient>
+
+            <radialGradient id={eyeGlowId} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={eyeCore} stopOpacity="1" />
+              <stop offset="38%" stopColor={eyeMid} stopOpacity="0.96" />
+              <stop offset="72%" stopColor={eyeOuter} stopOpacity="0.55" />
+              <stop offset="100%" stopColor={eyeOuter} stopOpacity="0" />
+            </radialGradient>
+
+            <filter id={boltGlowFilterId} x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            <clipPath id={gauntFaceClipId}>
+              <path
+                d="M 134 138
+                   C 136 105, 144 74, 155 61
+                   C 164 58, 236 58, 245 61
+                   C 256 74, 264 105, 266 138
+                   C 269 156, 269 172, 263 188
+                   C 257 205, 254 226, 248 245
+                   C 242 262, 224 282, 200 285
+                   C 176 282, 158 262, 152 245
+                   C 146 226, 143 205, 137 188
+                   C 131 172, 131 156, 134 138 Z"
+              />
+            </clipPath>
+          </defs>
+
+          {/* Arka Plan (gemini-svg(1).svg) */}
+          <rect width="400" height="400" fill={`url(#${darkBgId})`} />
+
+          {/* Arka elektrik/öfke şimşekleri */}
+          {!isLaser && (
+            <g className="gotham-lightning-bg" opacity="0.55" aria-hidden="true">
+              <polyline
+                points="28,22 68,78 46,96 92,158"
+                fill="none"
+                stroke="#FFE600"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <polyline
+                points="374,26 330,84 352,102 308,162"
+                fill="none"
+                stroke="#FFE600"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+
+          {/* Kapüşonlu */}
+          <g id={`${uid}-rage-hoodie`}>
+            <path
+              d="M 24 400
+                 C 48 358, 92 320, 146 290
+                 L 254 290
+                 C 308 320, 352 358, 376 400 Z"
+              fill={`url(#${crimsonHoodieId})`}
+            />
+            <path
+              d="M 140 294 L 200 356 L 260 294 L 250 288 L 200 344 L 150 288 Z"
+              fill="#A11214"
+              opacity="0.75"
+            />
+          </g>
+
+          {/* Boyun */}
+          <g id={`${uid}-rage-neck`}>
+            <path
+              d="M 152 252 L 248 252 L 250 302 L 200 352 L 150 302 Z"
+              fill="#E3A48B"
+            />
+            <path
+              d="M 152 252 L 166 252 L 164 316 L 150 302 Z"
+              fill="#C78870"
+              opacity="0.65"
+            />
+            <path
+              d="M 248 252 L 234 252 L 236 316 L 250 302 Z"
+              fill="#C78870"
+              opacity="0.65"
+            />
+            <path
+              d="M 152 252
+                 L 248 252
+                 L 248 274
+                 C 234 298, 217 314, 200 315
+                 C 183 314, 166 298, 152 274 Z"
+              fill="#9E6250"
+              opacity="0.78"
+            />
+          </g>
+
+          {/* Baş ve Yüz (gemini-svg(1).svg birebir geometri) */}
+          <g className="gotham-rage-head">
+            <g id={`${uid}-rage-hair`}>
+              <path
+                d="M 124 146
+                   C 122 112, 127 72, 141 51
+                   C 150 37, 168 32, 200 32
+                   C 232 32, 250 37, 259 51
+                   C 273 72, 278 112, 276 146 Z"
+                fill="#171312"
+              />
+              <path
+                d="M 143 50 C 156 39, 244 39, 257 50"
+                fill="none"
+                stroke="#26201E"
+                strokeWidth="4"
+                strokeLinecap="round"
+                opacity="0.6"
+              />
+            </g>
+
+            <g id={`${uid}-rage-ears`}>
+              <path
+                d="M 134 141 C 122 138, 117 143, 120 158 C 123 175, 128 194, 137 199 Z"
+                fill="#C99886"
+              />
+              <path
+                d="M 131 151 C 125 151, 124 164, 128 178 C 130 184, 132 188, 135 189"
+                fill="none"
+                stroke="#9C6F61"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 266 141 C 278 138, 283 143, 280 158 C 277 175, 272 194, 263 199 Z"
+                fill="#C99886"
+              />
+              <path
+                d="M 269 151 C 275 151, 276 164, 272 178 C 270 184, 268 188, 265 189"
+                fill="none"
+                stroke="#9C6F61"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+            </g>
+
+            <g id={`${uid}-rage-face`}>
+              <path
+                d="M 134 138
+                   C 136 105, 144 74, 155 61
+                   C 164 58, 236 58, 245 61
+                   C 256 74, 264 105, 266 138
+                   C 269 156, 269 172, 263 188
+                   C 257 205, 254 226, 248 245
+                   C 242 262, 224 282, 200 285
+                   C 176 282, 158 262, 152 245
+                   C 146 226, 143 205, 137 188
+                   C 131 172, 131 156, 134 138 Z"
+                fill="#F5CBB6"
+              />
+              <g clipPath={`url(#${gauntFaceClipId})`}>
+                <path
+                  d="M 144 58 L 256 58 L 256 71 C 232 66, 168 66, 144 71 Z"
+                  fill="#CFA18D"
+                  opacity="0.35"
+                />
+                <path
+                  d="M 132 178 C 145 188, 155 206, 159 242 C 154 252, 146 248, 138 228 Z"
+                  fill="#B58272"
+                  opacity="0.52"
+                />
+                <path
+                  d="M 268 178 C 255 188, 245 206, 241 242 C 246 252, 254 248, 262 228 Z"
+                  fill="#B58272"
+                  opacity="0.52"
+                />
+                <ellipse cx="164" cy="161" rx="28" ry="20" fill={`url(#${eyeBagGradId})`} />
+                <ellipse cx="236" cy="161" rx="28" ry="20" fill={`url(#${eyeBagGradId})`} />
+                <path
+                  d="M 192 152 L 188 188 L 195 190 Z"
+                  fill="#D49E88"
+                  opacity="0.45"
+                />
+                <path
+                  d="M 208 152 L 212 188 L 205 190 Z"
+                  fill="#D49E88"
+                  opacity="0.45"
+                />
+              </g>
+            </g>
+
+            {/* Kaşlar */}
+            <g id={`${uid}-rage-eyebrows`}>
+              <path
+                d="M 143 135 C 155 129, 173 128, 187 132 C 188 136, 186 139, 182 139 C 170 137, 155 137, 144 140 Z"
+                fill="#4D352B"
+                transform="rotate(9 165 135)"
+              />
+              <path
+                d="M 257 135 C 245 129, 227 128, 213 132 C 212 136, 214 139, 218 139 C 230 137, 245 137, 256 140 Z"
+                fill="#4D352B"
+                transform="rotate(-9 235 135)"
+              />
+            </g>
+
+            {/* Gözler (gemini-svg(1).svg + Parlayan Enerji Çekirdeği) */}
+            <g id={`${uid}-rage-eyes`}>
+              <path
+                d="M 146 157 C 150 143, 180 143, 185 157 C 180 171, 151 171, 146 157 Z"
+                fill={eyeMid}
+              />
+              <path
+                d="M 146 157 C 150 143, 180 143, 185 157"
+                fill="none"
+                stroke="#5A3B30"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 148 159 C 154 170, 177 170, 184 159"
+                fill="none"
+                stroke="#8C6255"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                opacity="0.8"
+              />
+
+              <path
+                d="M 215 157 C 220 143, 250 143, 254 157 C 249 171, 220 171, 215 157 Z"
+                fill={eyeMid}
+              />
+              <path
+                d="M 215 157 C 220 143, 250 143, 254 157"
+                fill="none"
+                stroke="#5A3B30"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 216 159 C 223 170, 246 170, 252 159"
+                fill="none"
+                stroke="#8C6255"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                opacity="0.8"
+              />
+            </g>
+
+            {/* Gözlük (gemini-svg(1).svg) */}
+            <g id={`${uid}-rage-glasses`} opacity="0.62">
+              <line
+                x1="129"
+                y1="147"
+                x2="140"
+                y2="148"
+                stroke="#9C857D"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+              <line
+                x1="271"
+                y1="147"
+                x2="260"
+                y2="148"
+                stroke="#9C857D"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+              <rect
+                x="139"
+                y="140"
+                width="52"
+                height="36"
+                rx="13"
+                fill="none"
+                stroke="#9C857D"
+                strokeWidth="3.2"
+              />
+              <rect
+                x="209"
+                y="140"
+                width="52"
+                height="36"
+                rx="13"
+                fill="none"
+                stroke="#9C857D"
+                strokeWidth="3.2"
+              />
+              <path
+                d="M 191 151 Q 200 148 209 151"
+                fill="none"
+                stroke="#9C857D"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+            </g>
+
+            {/* Burun */}
+            <g id={`${uid}-rage-nose`}>
+              <path
+                d="M 196 152 L 204 152 L 206 187 L 194 187 Z"
+                fill="#FDE0CF"
+                opacity="0.72"
+              />
+              <path
+                d="M 186 190
+                   C 186 186, 191 186, 194 188
+                   C 197 192, 203 192, 206 188
+                   C 209 186, 214 186, 214 190
+                   C 214 195, 208 196, 205 195
+                   C 202 197, 198 197, 195 195
+                   C 192 196, 186 195, 186 190 Z"
+                fill="#DEA48B"
+              />
+            </g>
+
+            {/* Ağız */}
+            <g id={`${uid}-rage-mouth`}>
+              <path
+                d="M 176 220 Q 200 221 224 220"
+                fill="none"
+                stroke="#7A4C3E"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 184 226 Q 200 229 216 226"
+                fill="none"
+                stroke="#D1947D"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              />
+            </g>
+
+            {/* Bıyık & Sakal (gemini-svg(1).svg) */}
+            <g id={`${uid}-rage-facial-hair`}>
+              <path
+                d="M 164 218
+                   C 164 205, 179 201, 200 201
+                   C 221 201, 236 205, 236 218
+                   C 235 221, 232 220, 230 217
+                   C 222 211, 212 210, 200 210
+                   C 188 210, 178 211, 170 217
+                   C 168 220, 165 221, 164 218 Z"
+                fill="#2E1E18"
+              />
+              <path
+                d="M 163 233
+                   C 161 251, 165 268, 174 276
+                   C 182 283, 191 286, 200 286
+                   C 209 286, 218 283, 226 276
+                   C 235 268, 239 251, 237 233
+                   C 232 236, 230 248, 223 255
+                   C 218 260, 211 261, 207 259
+                   L 207 244
+                   L 212 236
+                   L 188 236
+                   L 193 244
+                   L 193 259
+                   C 189 261, 182 260, 177 255
+                   C 170 248, 168 236, 163 233 Z"
+                fill="#2B1C16"
+              />
+            </g>
+
+            {/* Göz Parlaması + Sarı Yıldırımlar / Kırmızı Lazer Çıkışı */}
+            <g className="gotham-eye-energy" aria-hidden="true">
+              <circle cx="165" cy="157" r="32" fill={`url(#${eyeGlowId})`} />
+              <circle cx="235" cy="157" r="32" fill={`url(#${eyeGlowId})`} />
+              <circle cx="165" cy="157" r="8.5" fill={eyeCore} />
+              <circle cx="235" cy="157" r="8.5" fill={eyeCore} />
+
+              {isLaser ? (
+                <g className="gotham-laser-flare" filter={`url(#${boltGlowFilterId})`}>
+                  <line
+                    x1="120"
+                    y1="157"
+                    x2="280"
+                    y2="157"
+                    stroke="#FF2424"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    opacity="0.88"
+                  />
+                  <line
+                    x1="145"
+                    y1="157"
+                    x2="255"
+                    y2="157"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="165" cy="157" r="14" fill="#FF1E1E" opacity="0.7" />
+                  <circle cx="235" cy="157" r="14" fill="#FF1E1E" opacity="0.7" />
+                </g>
+              ) : (
+                <g
+                  className="gotham-eye-bolts"
+                  filter={`url(#${boltGlowFilterId})`}
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  {/* Sol gözden çıkan ana sarı yıldırımlar */}
+                  <g className="gotham-bolt-group-a">
+                    <polyline
+                      points="165,157 132,140 118,154 78,126 52,142 14,116"
+                      stroke="#FFAE00"
+                      strokeWidth="7.5"
+                    />
+                    <polyline
+                      points="165,157 132,140 118,154 78,126 52,142 14,116"
+                      stroke="#FFFBE0"
+                      strokeWidth="3.2"
+                    />
+                    <polyline
+                      points="165,157 148,186 124,198 106,232 70,256"
+                      stroke="#FFE600"
+                      strokeWidth="5.2"
+                    />
+                    <polyline
+                      points="165,157 148,186 124,198 106,232 70,256"
+                      stroke="#FFFFFF"
+                      strokeWidth="2"
+                    />
+                    <polyline
+                      points="165,157 146,118 122,94 114,54"
+                      stroke="#FFE600"
+                      strokeWidth="4.2"
+                    />
+                  </g>
+
+                  {/* Sağ gözden çıkan ana sarı yıldırımlar */}
+                  <g className="gotham-bolt-group-b">
+                    <polyline
+                      points="235,157 268,140 282,154 322,126 348,142 386,116"
+                      stroke="#FFAE00"
+                      strokeWidth="7.5"
+                    />
+                    <polyline
+                      points="235,157 268,140 282,154 322,126 348,142 386,116"
+                      stroke="#FFFBE0"
+                      strokeWidth="3.2"
+                    />
+                    <polyline
+                      points="235,157 252,186 276,198 294,232 330,256"
+                      stroke="#FFE600"
+                      strokeWidth="5.2"
+                    />
+                    <polyline
+                      points="235,157 252,186 276,198 294,232 330,256"
+                      stroke="#FFFFFF"
+                      strokeWidth="2"
+                    />
+                    <polyline
+                      points="235,157 254,118 278,94 286,54"
+                      stroke="#FFE600"
+                      strokeWidth="4.2"
+                    />
+                  </g>
+                </g>
+              )}
+            </g>
+          </g>
+
+          {/* Alt Gölgelendirme */}
+          <rect x="0" y="345" width="400" height="55" fill={`url(#${bottomFadeId})`} />
+        </svg>
+      </div>
+    );
+  }
 
   const isHype = mood === 'brilliant_rook' || mood === 'brilliant';
   const isRookSac = mood === 'brilliant_rook';

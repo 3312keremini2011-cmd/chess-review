@@ -220,6 +220,11 @@ export function computePieceTransitions(
   return transitions;
 }
 
+export interface PieceInteractInfo {
+  square: Square;
+  hoverTarget: Square | null;
+}
+
 interface ChessBoardProps {
   fen: string;
   interactive: boolean;
@@ -234,6 +239,9 @@ interface ChessBoardProps {
   bestMoveArrow?: BoardArrow | null;
   hintArrow?: BoardArrow | null;
   moveBadge?: SquareBadgeOverlay | null;
+  vaporizingSquare?: Square | null;
+  hiddenPieceSquare?: Square | null;
+  onPieceInteract?: (info: PieceInteractInfo | null) => void;
   onMoveAttempt: (from: Square, to: Square) => void;
 }
 
@@ -316,6 +324,9 @@ export function ChessBoard({
   bestMoveArrow,
   hintArrow,
   moveBadge,
+  vaporizingSquare,
+  hiddenPieceSquare,
+  onPieceInteract,
   onMoveAttempt,
 }: ChessBoardProps) {
   const boardRef = useRef<HTMLDivElement>(null);
@@ -359,6 +370,37 @@ export function ChessBoard({
     setMarkedSquares(new Set());
     setUserArrows([]);
   }, [fen, orientation, controllableSides]);
+
+  // Koç Levy canlı maçta taşa dokunma / sürükleme bilgisini anlık bildir
+  useEffect(() => {
+    if (!onPieceInteract) return;
+    if (!canControlTurn) {
+      onPieceInteract(null);
+      return;
+    }
+    if (dragState) {
+      const hover =
+        dragState.moved &&
+        dragState.hoverSquare &&
+        dragState.hoverSquare !== dragState.from
+          ? dragState.hoverSquare
+          : null;
+      onPieceInteract({ square: dragState.from, hoverTarget: hover });
+      return;
+    }
+    if (selectedSquare) {
+      onPieceInteract({ square: selectedSquare, hoverTarget: null });
+      return;
+    }
+    onPieceInteract(null);
+  }, [
+    onPieceInteract,
+    canControlTurn,
+    dragState?.from,
+    dragState?.moved,
+    dragState?.hoverSquare,
+    selectedSquare,
+  ]);
 
   // Boyama öncesi FLIP kayma animasyonu: GPU transform ile sıfır çift taş ve sıfır titreme
   useLayoutEffect(() => {
@@ -707,6 +749,7 @@ export function ChessBoard({
       setSelectedSquare(null);
       onMoveAttempt(live.from, target);
     } else {
+      setSelectedSquare(null);
       triggerSnapBack(live, e.clientX, e.clientY);
     }
   };
@@ -716,6 +759,7 @@ export function ChessBoard({
     if (!live || live.pointerId !== e.pointerId) return;
     dragLiveRef.current = null;
     setDragState(null);
+    setSelectedSquare(null);
     if (live.moved) {
       triggerSnapBack(live, live.clientX, live.clientY);
     }
@@ -784,6 +828,8 @@ export function ChessBoard({
             const showBadge = moveBadge?.square === square;
             const isBrilliantSquare =
               showBadge && moveBadge?.badge.id === 'brilliant';
+            const isVaporizing = vaporizingSquare === square;
+            const isVaporizedHidden = hiddenPieceSquare === square;
             const canMovePiece = canInteractWithPiece(piece);
 
             const classes = [
@@ -795,6 +841,7 @@ export function ChessBoard({
               isInCheck ? 'in-check' : '',
               isMarked ? 'right-marked' : '',
               isBrilliantSquare ? 'brilliant-square' : '',
+              isVaporizing || isVaporizedHidden ? 'scorched-square' : '',
             ]
               .filter(Boolean)
               .join(' ');
@@ -840,7 +887,11 @@ export function ChessBoard({
                   </span>
                 )}
 
-                {piece && (
+                {(isVaporizing || isVaporizedHidden) && (
+                  <span className="scorch-mark" aria-hidden="true" />
+                )}
+
+                {piece && !isVaporizedHidden && (
                   <div
                     ref={(node) => {
                       if (node) {
@@ -852,7 +903,9 @@ export function ChessBoard({
                     draggable={false}
                     className={`piece-wrapper${
                       !canMovePiece ? ' readonly' : ''
-                    }${isDraggingSource ? ' dragging' : ''}`}
+                    }${isDraggingSource ? ' dragging' : ''}${
+                      isVaporizing ? ' vaporizing' : ''
+                    }`}
                     onDragStart={(e) => e.preventDefault()}
                     onPointerDown={(e) =>
                       handlePiecePointerDown(e, square, piece)

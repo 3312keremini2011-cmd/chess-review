@@ -355,3 +355,299 @@ export function playMoveFeedback(
 export function playGameEndSound(): void {
   playChessSound('gameEnd');
 }
+
+/* ============================================================
+   KOÇ LEVY ÖFKE YILDIRIMI, KIRMIZI LAZER & KORKU CEZA SESLERİ
+   ============================================================ */
+
+interface HorrorLoopNodes {
+  stop: () => void;
+}
+
+let activeHorrorLoop: HorrorLoopNodes | null = null;
+
+/**
+ * Kısa elektrik/yıldırım çatırtısı (Levy sarı yıldırım formuna geçtiğinde).
+ */
+export function playLightningSnapSound(): void {
+  if (!soundEnabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'bandpass';
+  hp.frequency.setValueAtTime(3400, t);
+  hp.Q.setValueAtTime(1.8, t);
+
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.28, t + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+
+  src.connect(hp);
+  hp.connect(g);
+  g.connect(ctx.destination);
+  src.start(t);
+  src.stop(t + 0.08);
+}
+
+/**
+ * Kırmızı göz lazeri ile taşı anında yok etme ses efekti:
+ * Keskin yüksek enerjili lazer süpürmesi + buharlaşma patlaması.
+ */
+export function playLaserVaporizeSound(): void {
+  if (!soundEnabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const t = ctx.currentTime;
+
+  // 1) Ana kırmızı lazer ışını (hızlı frekans düşüşlü sawtooth)
+  const beam = ctx.createOscillator();
+  beam.type = 'sawtooth';
+  beam.frequency.setValueAtTime(1680, t);
+  beam.frequency.exponentialRampToValueAtTime(145, t + 0.34);
+
+  const beam2 = ctx.createOscillator();
+  beam2.type = 'square';
+  beam2.frequency.setValueAtTime(840, t);
+  beam2.frequency.exponentialRampToValueAtTime(72, t + 0.36);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(2200, t);
+  filter.frequency.exponentialRampToValueAtTime(380, t + 0.36);
+  filter.Q.setValueAtTime(2.4, t);
+
+  const beamGain = ctx.createGain();
+  beamGain.gain.setValueAtTime(0.0001, t);
+  beamGain.gain.linearRampToValueAtTime(0.32, t + 0.015);
+  beamGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+
+  beam.connect(filter);
+  beam2.connect(filter);
+  filter.connect(beamGain);
+  beamGain.connect(ctx.destination);
+
+  beam.start(t);
+  beam2.start(t);
+  beam.stop(t + 0.44);
+  beam2.stop(t + 0.44);
+
+  // 2) Taş buharlaşma/parçalanma cızırtısı
+  const dur = 0.28;
+  const frameCount = Math.max(1, Math.floor(ctx.sampleRate * dur));
+  const burstBuf = ctx.createBuffer(1, frameCount, ctx.sampleRate);
+  const ch = burstBuf.getChannelData(0);
+  for (let i = 0; i < frameCount; i++) {
+    const env = Math.pow(1 - i / frameCount, 1.5);
+    ch[i] = (Math.random() * 2 - 1) * env;
+  }
+
+  const burstSrc = ctx.createBufferSource();
+  burstSrc.buffer = burstBuf;
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(3600, t + 0.1);
+  lp.frequency.exponentialRampToValueAtTime(420, t + 0.42);
+
+  const burstGain = ctx.createGain();
+  burstGain.gain.setValueAtTime(0.0001, t + 0.08);
+  burstGain.gain.linearRampToValueAtTime(0.38, t + 0.12);
+  burstGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+
+  burstSrc.connect(lp);
+  lp.connect(burstGain);
+  burstGain.connect(ctx.destination);
+  burstSrc.start(t + 0.08);
+  burstSrc.stop(t + 0.44);
+}
+
+/**
+ * Ceza modu boyunca çalan korkutucu radyo/CRT cızırtısı ve derin uğultu döngüsü.
+ */
+export function startHorrorStaticLoop(): void {
+  stopHorrorStaticLoop();
+  if (!soundEnabled) return;
+
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // 2 saniyelik cızırtılı/çıtırtılı statik gürültü tamponu
+  const loopSec = 2.0;
+  const frameCount = Math.max(1, Math.floor(ctx.sampleRate * loopSec));
+  const staticBuf = ctx.createBuffer(1, frameCount, ctx.sampleRate);
+  const data = staticBuf.getChannelData(0);
+  for (let i = 0; i < frameCount; i++) {
+    const base = (Math.random() * 2 - 1) * 0.24;
+    const crackle = Math.random() < 0.004 ? (Math.random() * 2 - 1) * 0.95 : 0;
+    data[i] = Math.max(-1, Math.min(1, base + crackle));
+  }
+
+  const noiseSrc = ctx.createBufferSource();
+  noiseSrc.buffer = staticBuf;
+  noiseSrc.loop = true;
+
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(1450, ctx.currentTime);
+  bp.Q.setValueAtTime(0.9, ctx.currentTime);
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  noiseGain.gain.linearRampToValueAtTime(0.11, ctx.currentTime + 0.35);
+
+  // Derin ürkütücü alt bas uğultusu (detuned çift osilatör)
+  const droneA = ctx.createOscillator();
+  droneA.type = 'sawtooth';
+  droneA.frequency.setValueAtTime(46, ctx.currentTime);
+
+  const droneB = ctx.createOscillator();
+  droneB.type = 'triangle';
+  droneB.frequency.setValueAtTime(49.5, ctx.currentTime);
+
+  const droneFilter = ctx.createBiquadFilter();
+  droneFilter.type = 'lowpass';
+  droneFilter.frequency.setValueAtTime(135, ctx.currentTime);
+
+  const droneGain = ctx.createGain();
+  droneGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  droneGain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.5);
+
+  noiseSrc.connect(bp);
+  bp.connect(noiseGain);
+  noiseGain.connect(ctx.destination);
+
+  droneA.connect(droneFilter);
+  droneB.connect(droneFilter);
+  droneFilter.connect(droneGain);
+  droneGain.connect(ctx.destination);
+
+  noiseSrc.start();
+  droneA.start();
+  droneB.start();
+
+  activeHorrorLoop = {
+    stop: () => {
+      try {
+        const now = ctx.currentTime;
+        noiseGain.gain.cancelScheduledValues(now);
+        noiseGain.gain.setTargetAtTime(0.0001, now, 0.05);
+        droneGain.gain.cancelScheduledValues(now);
+        droneGain.gain.setTargetAtTime(0.0001, now, 0.05);
+        window.setTimeout(() => {
+          try {
+            noiseSrc.stop();
+            droneA.stop();
+            droneB.stop();
+            noiseSrc.disconnect();
+            droneA.disconnect();
+            droneB.disconnect();
+          } catch {
+            // zaten durdurulmuş
+          }
+        }, 180);
+      } catch {
+        // yoksay
+      }
+    },
+  };
+}
+
+export function stopHorrorStaticLoop(): void {
+  if (activeHorrorLoop) {
+    activeHorrorLoop.stop();
+    activeHorrorLoop = null;
+  }
+}
+
+function speakCreepyPhrase(phrase: string, pitch: number, rate: number): void {
+  if (!soundEnabled || typeof window === 'undefined') return;
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(phrase);
+    utter.lang = 'en-US';
+    utter.pitch = pitch;
+    utter.rate = rate;
+    utter.volume = 0.9;
+    synth.speak(utter);
+  } catch {
+    // Headless veya ses sentezi olmayan ortamlarda sessizce geç
+  }
+}
+
+/**
+ * Ceza bulmacası çözüldüğünde ürkütücü "GREAT" akoru ve derin ses efekti.
+ */
+export function playHorrorGreatStinger(): void {
+  if (!soundEnabled) return;
+  const ctx = getAudioContext();
+  if (ctx) {
+    const t = ctx.currentTime;
+    const freqs = [110, 130.81, 164.81, 207.65]; // Karanlık artırılmış/minör tını
+    for (const f of freqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.linearRampToValueAtTime(f * 0.96, t + 0.72);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(560, t);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.08, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.78);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.8);
+    }
+  }
+  speakCreepyPhrase('GREAT', 0.12, 0.58);
+}
+
+/**
+ * Ceza bulmacası başarısız olduğunda korkutucu "YOU ARE FAILURE" darbesi.
+ */
+export function playHorrorFailureStinger(): void {
+  if (!soundEnabled) return;
+  const ctx = getAudioContext();
+  if (ctx) {
+    const t = ctx.currentTime;
+    const freqs = [73.42, 77.78, 103.83, 155.56]; // Sert uyumsuz korku akoru
+    for (const f of freqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.65, t + 1.35);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(780, t);
+      lp.frequency.exponentialRampToValueAtTime(160, t + 1.35);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.45);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.5);
+    }
+  }
+  speakCreepyPhrase('YOU ARE FAILURE', 0.08, 0.55);
+}

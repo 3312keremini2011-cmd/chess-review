@@ -15,11 +15,22 @@ import {
   SoundOnIcon,
 } from './Icons';
 
+export interface BlunderPromptActions {
+  onAcceptRollback: () => void;
+  onRejectRollback: () => void;
+}
+
 interface CoachCardProps {
-  review: GameReviewResult;
+  review?: GameReviewResult | null;
   activeReviewedMove: ReviewedMove | null;
   coachFeedback: CoachFeedback | null;
   openingName?: string | null;
+  /** 'review' daha büyük koç alanı (2. görsel), 'overview' özet, 'live' canlı koç maçı */
+  variant?: 'review' | 'overview' | 'live';
+  /** Canlı maçta kırmızı lazer sonrası "önceki hamlene dönmek ister misin?" evet/hayır aksiyonu */
+  blunderPrompt?: BlunderPromptActions | null;
+  /** Canlı maçta değerlendirme yapılırken gösterilecek ufak etiket */
+  statusPillText?: string | null;
 }
 
 export function CoachCard({
@@ -27,6 +38,9 @@ export function CoachCard({
   activeReviewedMove,
   coachFeedback,
   openingName,
+  variant = 'review',
+  blunderPrompt,
+  statusPillText,
 }: CoachCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoCollapsed, setVideoCollapsed] = useState(false);
@@ -34,13 +48,29 @@ export function CoachCard({
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   const effectiveFeedback: CoachFeedback =
-    coachFeedback ?? getReviewWelcomeFeedback(review, openingName);
+    coachFeedback ??
+    (review
+      ? getReviewWelcomeFeedback(review, openingName)
+      : {
+          headline: 'Koç Levy Hazır',
+          comment: 'Hamleni yap, tahtadaki her fikri birlikte analiz edelim.',
+          mood: 'welcome',
+          videoClip: null,
+          isRookSacrifice: false,
+        });
 
   const activeBadge = activeReviewedMove
     ? BADGE_META[activeReviewedMove.classification]
     : null;
 
-  const videoClip = activeReviewedMove ? effectiveFeedback.videoClip : null;
+  const isRageMood =
+    effectiveFeedback.mood === 'rage_lightning' ||
+    effectiveFeedback.mood === 'rage_laser';
+
+  const videoClip =
+    activeReviewedMove && !isRageMood && !blunderPrompt
+      ? effectiveFeedback.videoClip
+      : null;
   const videoAsset = videoClip ? COACH_VIDEO_ASSETS[videoClip] : null;
   const moveKey = activeReviewedMove
     ? `${activeReviewedMove.ply}-${activeReviewedMove.move.uci}-${videoClip ?? 'none'}`
@@ -123,10 +153,12 @@ export function CoachCard({
 
   const isRookSac = effectiveFeedback.isRookSacrifice;
   const isBrilliant =
-    activeReviewedMove?.classification === 'brilliant' || isRookSac;
+    !isRageMood &&
+    (activeReviewedMove?.classification === 'brilliant' || isRookSac);
 
   const bestMoveLabel =
     activeReviewedMove &&
+    !blunderPrompt &&
     activeReviewedMove.bestMoveUci &&
     activeReviewedMove.bestMoveUci !== activeReviewedMove.move.uci &&
     activeReviewedMove.classification !== 'book'
@@ -139,20 +171,29 @@ export function CoachCard({
       (!effectiveFeedback.tip || !effectiveFeedback.tip.includes(bestMoveLabel))
   );
 
+  const avatarSize =
+    variant === 'review' ? 88 : variant === 'live' ? 78 : 74;
+
   return (
     <div
-      key={isBrilliant && activeReviewedMove ? `coach-br-${activeReviewedMove.ply}` : 'coach-card'}
-      className={`coach-card mood-${effectiveFeedback.mood}${
+      key={
+        isBrilliant && activeReviewedMove
+          ? `coach-br-${activeReviewedMove.ply}`
+          : 'coach-card'
+      }
+      className={`coach-card coach-card--${variant} mood-${effectiveFeedback.mood}${
         isBrilliant ? ' is-brilliant' : ''
       }${isRookSac ? ' is-rook-sac' : ''}${
-        videoAsset && !videoCollapsed ? ' has-video' : ''
+        isRageMood ? ' is-rage' : ''
+      }${videoAsset && !videoCollapsed ? ' has-video' : ''}${
+        blunderPrompt ? ' has-prompt' : ''
       }`}
     >
       {/* Sol: GothamChess Animasyonlu SVG Avatar + Rozet */}
       <div className="coach-avatar-col">
-        <div className="coach-avatar-frame">
-          <GothamCoachAvatar mood={effectiveFeedback.mood} size={68} />
-          {activeBadge && (
+        <div className="coach-avatar-frame" data-coach-avatar="true">
+          <GothamCoachAvatar mood={effectiveFeedback.mood} size={avatarSize} />
+          {activeBadge && !isRageMood && (
             <span
               className={`coach-avatar-badge${
                 isBrilliant ? ' coach-avatar-badge--brilliant' : ''
@@ -173,10 +214,10 @@ export function CoachCard({
         <span className="coach-name-tag">Koç Levy</span>
       </div>
 
-      {/* Sağ: Konuşma Balonu (Metin + Özel Video Oynatıcı) */}
+      {/* Sağ: Konuşma Balonu (Metin + Blunder Sorusu + Özel Video Oynatıcı) */}
       <div className="coach-bubble" aria-live="polite" aria-atomic="false">
         <div className="coach-bubble-top">
-          {activeReviewedMove && activeBadge ? (
+          {activeReviewedMove && activeBadge && !blunderPrompt ? (
             <>
               <span className="coach-move-meta">
                 <strong className="mono coach-move-san">
@@ -217,14 +258,23 @@ export function CoachCard({
                   {effectiveFeedback.headline}
                 </strong>
               </span>
-              <span className="coach-ready-pill">Analiz Özeti</span>
+              <span
+                className={`coach-ready-pill${isRageMood ? ' is-rage-pill' : ''}`}
+              >
+                {statusPillText ??
+                  (isRageMood
+                    ? 'TEHLİKE!'
+                    : variant === 'live'
+                      ? 'Canlı Koç'
+                      : 'Analiz Özeti')}
+              </span>
             </>
           )}
         </div>
 
         {/* Konuşma Balonu İçeriği */}
         <div className="coach-bubble-body">
-          {activeReviewedMove && (
+          {activeReviewedMove && !blunderPrompt && (
             <div className="coach-headline">{effectiveFeedback.headline}</div>
           )}
           <p className="coach-comment">{effectiveFeedback.comment}</p>
@@ -237,6 +287,26 @@ export function CoachCard({
             </div>
           )}
         </div>
+
+        {/* Kırmızı Lazer Sonrası Evet / Hayır Geri Dönme Sorusu */}
+        {blunderPrompt && (
+          <div className="blunder-prompt-actions" role="group" aria-label="Blunder geri alma seçimi">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm blunder-prompt-yes"
+              onClick={blunderPrompt.onAcceptRollback}
+            >
+              Evet, Geri Dön
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm blunder-prompt-no"
+              onClick={blunderPrompt.onRejectRollback}
+            >
+              Hayır
+            </button>
+          </div>
+        )}
 
         {/* Özel Video Oynatıcı (Yalnızca Kale Fedası & Kale Fedası Dışı Parlak Hamle) */}
         {videoAsset && (
@@ -287,7 +357,9 @@ export function CoachCard({
                   preload="auto"
                   aria-label={videoAsset.title}
                   onVolumeChange={(e) => {
-                    setVideoMuted(e.currentTarget.muted || e.currentTarget.volume === 0);
+                    setVideoMuted(
+                      e.currentTarget.muted || e.currentTarget.volume === 0
+                    );
                   }}
                   onPlay={() => setAutoplayBlocked(false)}
                 />
