@@ -427,4 +427,54 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       expect(pz.solutionUci.length).toBeLessThanOrEqual(3);
     }
   });
+
+  it('en iyi (best/good) hamlelerde ve zaten -21.8 kayıp konumda ufuk etkisiyle çıkan matlarda ASLA lazer/öfke tetiklemez', () => {
+    const lostFen = '3rk1nr/pp3p2/6p1/q1p1p3/2P1n3/bP1p1N2/P3N1PP/RK3BR1 w - - 0 26';
+    const move = applyMove(lostFen, { from: 'e2', to: 'c1' }, 51)!;
+    expect(move).not.toBeNull();
+
+    // 1) Motorun en iyi hamlesi oynandıysa (evalAfter mate -2 olsa bile) -> null
+    expect(
+      detectCatastrophicRage({
+        fenBefore: move.fenBefore,
+        fenAfter: move.fenAfter,
+        moverColor: 'w',
+        evalBefore: { type: 'cp', value: -2180 },
+        evalAfter: { type: 'mate', value: -2 },
+        playedUci: move.uci,
+        bestMoveUci: move.uci,
+        classification: 'best',
+      })
+    ).toBeNull();
+
+    // 2) Zaten tamamen kayıp (-21.8, winBefore < 12%) konumda başka bir hamle ufuk matına girse bile -> null
+    expect(
+      detectCatastrophicRage({
+        fenBefore: move.fenBefore,
+        fenAfter: move.fenAfter,
+        moverColor: 'w',
+        evalBefore: { type: 'cp', value: -2180 },
+        evalAfter: { type: 'mate', value: -3 },
+        playedUci: move.uci,
+        bestMoveUci: 'f3e5',
+        classification: 'inaccuracy',
+      })
+    ).toBeNull();
+
+    // 3) Taşa dokunmada en iyi hamlenin taşı veya tamamen kayıp konum (-21.8) -> null
+    const lostPreEval = {
+      fen: lostFen,
+      depth: 10,
+      lines: [],
+      bestMoveUci: move.uci,
+      score: { type: 'cp' as const, value: -2180 },
+      winPercentWhite: 0.1,
+    };
+    expect(
+      inspectTouchedPieceDanger(lostFen, 'e2', 'c1', lostPreEval)
+    ).toBeNull();
+    expect(
+      inspectTouchedPieceDanger(lostFen, 'g2', 'g3', lostPreEval)
+    ).toBeNull();
+  });
 });

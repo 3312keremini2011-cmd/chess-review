@@ -917,6 +917,8 @@ export function evaluateTurkishCoachFeedback(
     moverColor: s.moverColor,
     evalBefore: ctx.evalBefore,
     evalAfter: ctx.evalAfter,
+    playedUci: ctx.uci,
+    bestMoveUci: ctx.bestMoveUci,
     classification: ctx.classification,
     winBeforeMover: s.winBefore,
     winAfterMover: s.winAfter,

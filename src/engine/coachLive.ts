@@ -33,11 +33,21 @@ export interface RageDetectionInput {
   moverColor: PieceColor;
   evalBefore: EvalScore;
   evalAfter: EvalScore;
+  playedUci?: string;
+  bestMoveUci?: string;
   classification?: MoveClassification;
   winBeforeMover?: number;
   winAfterMover?: number;
   winLoss?: number;
 }
+
+const SAFE_CLASSIFICATIONS: ReadonlySet<MoveClassification> = new Set([
+  'book',
+  'brilliant',
+  'great',
+  'best',
+  'good',
+]);
 
 function mateForMover(score: EvalScore, color: PieceColor): number | null {
   if (score.type !== 'mate' || !Number.isFinite(score.value) || score.value === 0) {
@@ -66,15 +76,34 @@ function getMaterialAdvantageFor(fen: string, color: PieceColor): number {
 /**
  * Bir hamlenin Koç Levy'nin sarı yıldırımlı öfke modunu tetikleyecek düzeyde
  * yıkıcı olup olmadığını (Game Review ve canlı Koç maçı için tek doğruluk kaynağı) belirler:
+ *  - Motorun en iyi hamlesine (`bestMoveUci === playedUci`) veya `book/brilliant/great/best/good`
+ *    sınıflandırmalarına ASLA öfke/lazer tetiklenmez.
  *  1) 1–3 hamlede zorunlu mat varken matı tamamen bozmak
  *  2) Kazanılmış / üstün konumda pat (stalemate) yapmak
- *  3) Rakibe 1–3 hamlede zorunlu mat (veya çok daha hızlı mat) vermek
+ *  3) Oynanabilir konumda (`winBefore >= 12`) rakibe 1–3 hamlede zorunlu mat vermek
  *  4) Açıkça kazanılmış bir konumu tek hamlede tamamen kaybetmek
  */
 export function detectCatastrophicRage(
   input: RageDetectionInput
 ): RageTriggerReason | null {
-  const { fenBefore, fenAfter, moverColor, evalBefore, evalAfter } = input;
+  const {
+    fenBefore,
+    fenAfter,
+    moverColor,
+    evalBefore,
+    evalAfter,
+    playedUci,
+    bestMoveUci,
+    classification,
+  } = input;
+
+  // En iyi hamle veya iyi/harika/parlak/teori hamlelerine ASLA lazer/öfke tetikleme!
+  if (bestMoveUci && playedUci && bestMoveUci === playedUci) {
+    return null;
+  }
+  if (classification && SAFE_CLASSIFICATIONS.has(classification)) {
+    return null;
+  }
 
   const mateBefore = mateForMover(evalBefore, moverColor);
   const mateAfter = mateForMover(evalAfter, moverColor);
@@ -114,8 +143,15 @@ export function detectCatastrophicRage(
     return 'ruined_mate';
   }
 
-  // 3) Rakibe 1–3 hamlede zorunlu mat vermek (önceden aynı hızda mat olmuyorken)
-  if (mateAfter !== null && mateAfter < 0 && Math.abs(mateAfter) <= 3) {
+  // 3) Rakibe 1–3 hamlede zorunlu mat vermek
+  //    (Zaten tamamen kayıp/ezilmiş konumda — ör. -21.8, winBefore < 12% — ufuk etkisiyle
+  //     ortaya çıkan kaçınılmaz matlarda oyuncuyu lazer döngüsüne kilitleme!)
+  if (
+    mateAfter !== null &&
+    mateAfter < 0 &&
+    Math.abs(mateAfter) <= 3 &&
+    winBefore >= 12
+  ) {
     const mateIn = Math.abs(mateAfter);
     const wasAlreadyDoomed =
       mateBefore !== null && mateBefore < 0 && Math.abs(mateBefore) <= mateIn + 1;
@@ -281,6 +317,20 @@ export function inspectTouchedPieceDanger(
       ? pieceMoves.find((m) => m.to === hoverTarget) ?? null
       : null;
 
+  const hoveredUci = hoveredMove
+    ? `${hoveredMove.from}${hoveredMove.to}${hoveredMove.promotion ?? ''}`
+    : null;
+
+  // Motorun en iyi hamlesi seçiliyken/üzerindeyken ASLA öfke/uyarı verme!
+  if (positionEval?.bestMoveUci) {
+    if (hoveredUci && hoveredUci === positionEval.bestMoveUci) {
+      return null;
+    }
+    if (!hoveredMove && positionEval.bestMoveUci.slice(0, 2) === fromSquare) {
+      return null;
+    }
+  }
+
   // 1) 1–3 hamlede mat kontrolü (hem senkron M1 hem Stockfish M1–M3)
   const syncMateInOneUcis = findMateInOneUcis(fen);
   const mateBeforeFromEval = positionEval
@@ -312,8 +362,7 @@ export function inspectTouchedPieceDanger(
     }
 
     if (winningMateUcis.size > 0) {
-      if (hoveredMove) {
-        const hoveredUci = `${hoveredMove.from}${hoveredMove.to}${hoveredMove.promotion ?? ''}`;
+      if (hoveredMove && hoveredUci) {
         if (!winningMateUcis.has(hoveredUci) && !hoveredMove.san.endsWith('#')) {
           return 'ruined_mate';
         }
@@ -367,6 +416,11 @@ export function inspectTouchedPieceDanger(
         return 'stalemate';
       }
     }
+  }
+
+  // Zaten tamamen kayıp konumda (ör. -20, winBefore < 12%) her taşta sahte öfke tetikleme
+  if (positionEval && winBefore < 12) {
+    return null;
   }
 
   // 3) Rakibe 1 hamlede mat verme tehlikesi
@@ -439,8 +493,13 @@ export function inspectTouchedPieceDanger(
       );
       const bestFrom = pv1.bestMoveUci?.slice(0, 2) as Square | undefined;
 
-      if (bestFrom && bestFrom !== fromSquare) {
-        if (pv2Mate !== null && pv2Mate < 0 && Math.abs(pv2Mate) <= 3 && (pv1Mate === null || pv1Mate > 0)) {
+      if (bestFrom && bestFrom !== fromSquare && pv1Win >= 15) {
+        if (
+          pv2Mate !== null &&
+          pv2Mate < 0 &&
+          Math.abs(pv2Mate) <= 3 &&
+          (pv1Mate === null || pv1Mate > 0)
+        ) {
           return 'allowed_mate';
         }
         if (pv1Win >= 75 && pv2Win <= 22) {
@@ -622,6 +681,8 @@ export class LiveCoachController {
       moverColor: move.color,
       evalBefore: evalBefore.score,
       evalAfter: evalAfter.score,
+      playedUci: move.uci,
+      bestMoveUci,
       classification,
       winBeforeMover,
       winAfterMover,
