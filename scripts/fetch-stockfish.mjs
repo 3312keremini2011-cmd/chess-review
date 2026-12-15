@@ -15,6 +15,26 @@ const FILES = [
     name: 'stockfish-19-lite-single.wasm',
     minBytes: 500_000,
   },
+  {
+    name: 'stockfish-19-lite.js',
+    minBytes: 10_000,
+  },
+  {
+    name: 'stockfish-19-lite.wasm',
+    minBytes: 500_000,
+  },
+];
+
+// Faz 2 genişleme kancası: yalnızca `--full` argümanı verildiğinde indirilir (varsayılan indirmede çalışmaz)
+const FULL_FILES = [
+  {
+    name: 'stockfish-19.js',
+    minBytes: 10_000,
+  },
+  {
+    name: 'stockfish-19.wasm',
+    minBytes: 5_000_000,
+  },
 ];
 
 const SOURCES = [
@@ -65,11 +85,18 @@ async function downloadFile(fileName, minBytes) {
 }
 
 async function main() {
+  const includeFull = process.argv.includes('--full');
+  const targets = includeFull ? [...FILES, ...FULL_FILES] : FILES;
+
   await mkdir(ENGINE_DIR, { recursive: true });
-  for (const file of FILES) {
+  for (const file of targets) {
     await downloadFile(file.name, file.minBytes);
   }
-  console.log('[hazır] Stockfish 19 Lite Single-Threaded WASM dosyaları public/engine/ altında doğrulandı.');
+  console.log(
+    includeFull
+      ? '[hazır] Stockfish 19 Lite (Single + Multi-Thread) ve Full NNUE WASM dosyaları public/engine/ altında doğrulandı.'
+      : '[hazır] Stockfish 19 Lite (Single + Multi-Thread) WASM dosyaları public/engine/ altında doğrulandı.'
+  );
 }
 
 main().catch((err) => {

@@ -1,9 +1,37 @@
 import { Chess } from 'chess.js';
 import type { MoveAttempt, PieceColor, PromotionPiece } from '../types/chess';
-import type { PvLine } from '../types/review';
+import type { EvalScore, PvLine } from '../types/review';
 import { parseUci } from '../core/chessRules';
 import { getBookMovesForFen } from './openingBook';
-import { DEFAULT_MULTIPV, StockfishClient } from './stockfishClient';
+import {
+  DEFAULT_MULTIPV,
+  StockfishClient,
+  type ExtendedPositionEval,
+  type SearchInfoUpdate,
+} from './stockfishClient';
+import {
+  ENGINE_WORKER_URLS,
+  resolveEvilMittensRuntimeConfig,
+  type EvilMittensRuntimeConfig,
+} from './engineCapabilities';
+import {
+  CAT_AND_MOUSE_MAX_STREAK,
+  computePsychologicalDelayMs,
+  evalScoreToBotCp,
+  findUnderpromotionMate,
+  getBotMateInMoves,
+  getHalfmoveClockFromFen,
+  pickEvilMittensOpeningMove,
+  planEvilMittensSearchSpec,
+  selectCatAndMouseMove,
+  shouldActivateCatAndMouse,
+  type EvilMittensPhase,
+  type EvilMittensPlayStyle,
+} from './evilMittensBrain';
+import {
+  evaluatePlayerMoveDelta,
+  type EvilMittensEvent,
+} from './evilMittensTaunts';
 
 export type BotElo = 100 | 400 | 800 | 1200 | 1600 | 2200;
 export type BotSideChoice = 'w' | 'b' | 'random';
@@ -120,6 +148,17 @@ function getLegalMoveAttempts(fen: string): MoveAttempt[] {
   }));
 }
 
+function countBoardPieces(fen: string): number {
+  const placement = fen.split(' ')[0] ?? '';
+  let count = 0;
+  for (const ch of placement) {
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      count++;
+    }
+  }
+  return count;
+}
+
 function isLegalAttempt(
   legalMoves: MoveAttempt[],
   candidate: MoveAttempt
@@ -130,6 +169,10 @@ function isLegalAttempt(
       m.to === candidate.to &&
       (m.promotion ?? undefined) === (candidate.promotion ?? undefined)
   );
+}
+
+function attemptToUci(attempt: MoveAttempt): string {
+  return `${attempt.from}${attempt.to}${attempt.promotion ?? ''}`;
 }
 
 /**
@@ -171,7 +214,7 @@ export function selectCandidateMove(
   for (const line of lines) {
     const parsed = parseUci(line.bestMoveUci);
     if (!parsed || !isLegalAttempt(legalMoves, parsed)) continue;
-    const key = `${parsed.from}${parsed.to}${parsed.promotion ?? ''}`;
+    const key = attemptToUci(parsed);
     if (seen.has(key)) continue;
     seen.add(key);
     validCandidates.push(parsed);
@@ -354,12 +397,67 @@ export async function chooseBotMove({
   return chosen;
 }
 
+export interface EvilMittensTelemetryUpdate {
+  depth: number;
+  nps?: number;
+  runtimeConfig: EvilMittensRuntimeConfig;
+}
+
+export interface EvilMittensMoveResult {
+  attempt: MoveAttempt;
+  evalBeforeBot: EvalScore | null;
+  evalAfterBot: EvalScore | null;
+  botEvalCp: number | null;
+  phase: EvilMittensPhase;
+  eventTag: EvilMittensEvent | null;
+  depth: number;
+  nps?: number;
+  catAndMouseStreak: number;
+  ponderMoveUci?: string;
+  runtimeConfig: EvilMittensRuntimeConfig;
+}
+
+export interface SelectEvilMittensMoveOptions {
+  startFen: string;
+  fen: string;
+  uciMoves: readonly string[];
+  historyFens: readonly string[];
+  nextPly: number;
+  botColor: PieceColor;
+  playStyle: EvilMittensPlayStyle;
+  clocks: { w: number; b: number } | null;
+  incrementMs: number;
+  prevBotEvalCp: number | null;
+  catAndMouseStreak: number;
+  signal?: AbortSignal;
+  rng?: () => number;
+  skipDelay?: boolean;
+  onTelemetry?: (update: EvilMittensTelemetryUpdate) => void;
+}
+
+function sameMoveSequence(
+  a: readonly string[],
+  b: readonly string[]
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /**
- * Bot oturumu boyunca tek bir StockfishClient yaşam döngüsünü yönetir;
- * Game Review öncesi veya bot dışı moda geçildiğinde motoru tam güce sıfırlayıp kapatır.
+ * Bot oturumu boyunca StockfishClient yaşam döngüsünü yönetir:
+ * - Standart/Koç botları mevcut hafif `lite-single` istemciyle çalışır.
+ * - Evil Mittens modu cihaz yeteneklerine göre çoklu çekirdekli (`lite-multi`) veya
+ *   otomatik fallback (`lite-single`) istemciyle, tam hamle geçmişi ve Ponder ile çalışır.
+ * - Game Review öncesi veya bot dışı moda geçildiğinde motorları kapatıp belleği iade eder.
  */
 export class BotEngineController {
   private client: StockfishClient | null = null;
+  private evilClient: StockfishClient | null = null;
+  private evilRuntimeConfig: EvilMittensRuntimeConfig | null = null;
+  private evilLastPly = -1;
 
   private ensureClient(): StockfishClient {
     if (!this.client) {
@@ -368,12 +466,83 @@ export class BotEngineController {
     return this.client;
   }
 
+  getEvilMittensRuntimeConfig(): EvilMittensRuntimeConfig {
+    return this.evilRuntimeConfig ?? resolveEvilMittensRuntimeConfig();
+  }
+
+  private async ensureEvilClient(
+    signal?: AbortSignal
+  ): Promise<{ client: StockfishClient; config: EvilMittensRuntimeConfig }> {
+    if (this.evilClient && this.evilRuntimeConfig) {
+      return { client: this.evilClient, config: this.evilRuntimeConfig };
+    }
+
+    const preferred = resolveEvilMittensRuntimeConfig();
+    const client = new StockfishClient();
+
+    try {
+      await client.init(
+        {
+          workerUrl: preferred.workerUrl,
+          multiThreaded: preferred.multiThreaded,
+          multipv: 1,
+          threads: preferred.threads,
+          hashMb: preferred.hashMb,
+          ponder: preferred.ponder,
+          moveOverheadMs: preferred.moveOverheadMs,
+        },
+        signal
+      );
+      this.evilClient = client;
+      this.evilRuntimeConfig = preferred;
+      return { client, config: preferred };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        client.terminate();
+        throw err;
+      }
+
+      // Çoklu çekirdek WASM yüklenemediyse otomatik tek çekirdek güvenli düşüş (Tier 2)
+      client.terminate();
+      if (!preferred.multiThreaded) {
+        throw err;
+      }
+
+      const fallbackConfig: EvilMittensRuntimeConfig = {
+        variant: 'lite-single',
+        workerUrl: ENGINE_WORKER_URLS['lite-single'],
+        multiThreaded: false,
+        threads: 1,
+        hashMb: Math.min(128, preferred.hashMb),
+        ponder: false,
+        moveOverheadMs: preferred.moveOverheadMs,
+      };
+      const fallbackClient = new StockfishClient();
+      await fallbackClient.init(
+        {
+          workerUrl: fallbackConfig.workerUrl,
+          multiThreaded: false,
+          multipv: 1,
+          hashMb: fallbackConfig.hashMb,
+          ponder: false,
+          moveOverheadMs: fallbackConfig.moveOverheadMs,
+        },
+        signal
+      );
+      this.evilClient = fallbackClient;
+      this.evilRuntimeConfig = fallbackConfig;
+      return { client: fallbackClient, config: fallbackConfig };
+    }
+  }
+
   async selectMove(
     fen: string,
     nextPly: number,
     elo: BotElo,
     signal?: AbortSignal
   ): Promise<MoveAttempt | null> {
+    // Standart/Koç botuna geçildiyse yüksek RAM'li Evil Mittens worker'ını serbest bırak
+    this.terminateEvilClient();
     const client = this.ensureClient();
     return chooseBotMove({
       fen,
@@ -384,11 +553,351 @@ export class BotEngineController {
     });
   }
 
+  async selectEvilMittensMove(
+    options: SelectEvilMittensMoveOptions
+  ): Promise<EvilMittensMoveResult | null> {
+    const {
+      startFen,
+      fen,
+      uciMoves,
+      historyFens,
+      nextPly,
+      botColor,
+      playStyle,
+      clocks,
+      incrementMs,
+      prevBotEvalCp,
+      catAndMouseStreak,
+      signal,
+      rng = Math.random,
+      skipDelay = false,
+      onTelemetry,
+    } = options;
+
+    if (signal?.aborted) {
+      throw new DOMException('Bot hamlesi iptal edildi', 'AbortError');
+    }
+
+    // Standart bot worker açıksa kapat
+    if (this.client) {
+      this.client.terminate();
+      this.client = null;
+    }
+
+    const legalMoves = getLegalMoveAttempts(fen);
+    if (legalMoves.length === 0) return null;
+
+    const startedAt = Date.now();
+    const remainingBotTimeMs = clocks ? clocks[botColor] : null;
+    const runtimeConfigPreview = this.getEvilMittensRuntimeConfig();
+
+    // Tek yasal hamle varsa motor aramasını atla (ancak psikolojik tempo kuralını uygula)
+    if (legalMoves.length === 1) {
+      this.evilClient?.stopPonder();
+      const delayMs = computePsychologicalDelayMs({
+        remainingBotTimeMs,
+        playerBlundered: false,
+        legalMoveCount: 1,
+        playStyle,
+        elapsedMs: Date.now() - startedAt,
+        rng,
+        skipDelay,
+      });
+      if (delayMs > 0) {
+        await waitAbortable(delayMs, signal);
+      }
+      return {
+        attempt: legalMoves[0],
+        evalBeforeBot: null,
+        evalAfterBot: null,
+        botEvalCp: prevBotEvalCp,
+        phase: 'forced',
+        eventTag: null,
+        depth: 0,
+        catAndMouseStreak,
+        runtimeConfig: runtimeConfigPreview,
+      };
+    }
+
+    // Faz 1: Troll Açılış + Çoban Matı / Erken Vezir Dedektörü
+    const openingPick = pickEvilMittensOpeningMove({
+      fen,
+      nextPly,
+      uciMoves,
+      botColor,
+      playStyle,
+      rng,
+    });
+
+    if (openingPick.move && isLegalAttempt(legalMoves, openingPick.move)) {
+      this.evilClient?.stopPonder();
+      const delayMs = computePsychologicalDelayMs({
+        remainingBotTimeMs,
+        playerBlundered: false,
+        legalMoveCount: legalMoves.length,
+        playStyle,
+        elapsedMs: Date.now() - startedAt,
+        rng,
+        skipDelay,
+      });
+      if (delayMs > 0) {
+        await waitAbortable(delayMs, signal);
+      }
+      return {
+        attempt: openingPick.move,
+        evalBeforeBot: null,
+        evalAfterBot: null,
+        botEvalCp: 0,
+        phase: 'troll_opening',
+        eventTag: 'troll_opening',
+        depth: 0,
+        catAndMouseStreak: 0,
+        runtimeConfig: runtimeConfigPreview,
+      };
+    }
+
+    // Faz 2: Tam güç Stockfish 19 (Multi-Thread / Hash / Tam Hamle Geçmişi / Saat Yönetimi)
+    const { client, config } = await this.ensureEvilClient(signal);
+
+    // Yeni maç veya geri alma durumunda Hash tablosunu temizle
+    if (nextPly <= 2 || nextPly <= this.evilLastPly) {
+      await client.newGame(signal);
+    }
+    this.evilLastPly = nextPly;
+
+    const searchSpec = planEvilMittensSearchSpec({
+      clocks,
+      incrementMs,
+      botColor,
+      playStyle,
+      pieceCount: countBoardPieces(fen),
+    });
+
+    const handleInfo = (info: SearchInfoUpdate) => {
+      if (info.multipv === 1) {
+        onTelemetry?.({
+          depth: info.depth,
+          nps: info.nps,
+          runtimeConfig: config,
+        });
+      }
+    };
+
+    let primaryEval: ExtendedPositionEval | null = null;
+    const ponderTarget = client.getPonderTarget();
+    const isPonderHit =
+      ponderTarget !== null &&
+      ponderTarget.startFen === startFen &&
+      sameMoveSequence(ponderTarget.uciMoves, uciMoves);
+
+    if (isPonderHit) {
+      primaryEval = await client.ponderHit(searchSpec, signal, handleInfo);
+    }
+
+    if (!primaryEval) {
+      client.stopPonder();
+      await client.resetFullStrength(1, signal);
+      primaryEval = await client.evaluateWithHistory({
+        startFen,
+        uciMoves,
+        currentFen: fen,
+        search: searchSpec,
+        signal,
+        onInfo: handleInfo,
+      });
+    }
+
+    const evalBeforeBot = primaryEval.score;
+    const botEvalCp = evalScoreToBotCp(primaryEval.score, botColor);
+    const deltaReaction = evaluatePlayerMoveDelta({
+      prevBotEvalCp,
+      currBotEvalCp: botEvalCp,
+      currentGoodStreak: 0,
+    });
+
+    let chosenAttempt =
+      parseUci(primaryEval.bestMoveUci) ??
+      parseUci(primaryEval.lines[0]?.bestMoveUci ?? '') ??
+      legalMoves[0];
+    if (!isLegalAttempt(legalMoves, chosenAttempt)) {
+      chosenAttempt = legalMoves[0];
+    }
+
+    let phase: EvilMittensPhase = 'crushing';
+    let nextStreak = 0;
+    let catEventTag: EvilMittensEvent | null = null;
+    let evalAfterBot: EvalScore = primaryEval.score;
+    let ponderMoveUci = primaryEval.ponderMoveUci;
+    let usedMultiPvScan = false;
+
+    // Faz 3: Kedi-Fare / Final Şov (Yalnızca `cat_and_mouse` seçiliyse)
+    const halfmoveClock = getHalfmoveClockFromFen(fen);
+    const primaryMateIn = getBotMateInMoves(primaryEval.score, botColor);
+
+    if (
+      playStyle === 'cat_and_mouse' &&
+      (catAndMouseStreak >= CAT_AND_MOUSE_MAX_STREAK || primaryMateIn === 1)
+    ) {
+      const underpromoMate = findUnderpromotionMate(fen);
+      if (underpromoMate && isLegalAttempt(legalMoves, underpromoMate)) {
+        chosenAttempt = underpromoMate;
+        phase = 'crushing';
+        nextStreak = 0;
+        catEventTag = 'underpromotion_mate';
+        ponderMoveUci = undefined;
+      }
+    }
+
+    if (
+      catEventTag === null &&
+      shouldActivateCatAndMouse({
+        playStyle,
+        botEvalCp,
+        halfmoveClock,
+        remainingBotTimeMs,
+        catAndMouseStreak,
+      })
+    ) {
+      usedMultiPvScan = true;
+      await client.setStrength(
+        { limitStrength: false, skillLevel: 20, multipv: 4 },
+        signal
+      );
+      const multiEval = await client.evaluateWithHistory({
+        startFen,
+        uciMoves,
+        currentFen: fen,
+        search: { mode: 'movetime', movetimeMs: 850 },
+        signal,
+      });
+
+      const catResult = selectCatAndMouseMove({
+        fen,
+        historyFens,
+        lines: multiEval.lines,
+        bestMoveUci: multiEval.bestMoveUci || primaryEval.bestMoveUci,
+        botColor,
+        playStyle,
+        halfmoveClock,
+        remainingBotTimeMs,
+        catAndMouseStreak,
+      });
+
+      if (catResult && isLegalAttempt(legalMoves, catResult.move)) {
+        chosenAttempt = catResult.move;
+        phase = catResult.usedCatAndMouse ? 'cat_and_mouse' : 'crushing';
+        nextStreak = catResult.nextCatAndMouseStreak;
+        catEventTag = catResult.eventTag;
+        evalAfterBot = catResult.selectedLineScore;
+
+        const chosenUci = attemptToUci(chosenAttempt);
+        const matchingPv = multiEval.lines.find((l) => l.bestMoveUci === chosenUci);
+        ponderMoveUci = matchingPv?.pv[1];
+      }
+    }
+
+    // Olay etiketi önceliği: Final Şov / Ekstra Vezir > Çoban Matı > Blunder > Kedi-Fare
+    let eventTag: EvilMittensEvent | null = null;
+    if (catEventTag === 'underpromotion_mate' || catEventTag === 'extra_queen') {
+      eventTag = catEventTag;
+    } else if (openingPick.cheapTrickDetected) {
+      eventTag = 'player_cheap_trick';
+    } else if (deltaReaction.blundered) {
+      eventTag = 'player_blunder';
+    } else if (catEventTag) {
+      eventTag = catEventTag;
+    }
+
+    // Faz 4: Psikolojik tempo gecikmesi
+    const delayMs = computePsychologicalDelayMs({
+      remainingBotTimeMs,
+      playerBlundered: deltaReaction.blundered,
+      legalMoveCount: legalMoves.length,
+      playStyle,
+      elapsedMs: Date.now() - startedAt,
+      rng,
+      skipDelay,
+    });
+    if (delayMs > 0) {
+      await waitAbortable(delayMs, signal);
+    }
+
+    if (signal?.aborted) {
+      throw new DOMException('Bot hamlesi iptal edildi', 'AbortError');
+    }
+
+    // Arka plan Ponder (rakip düşünürken): oyun bitmiyorsa ve çoklu çekirdek/ponder aktifse başlat
+    if (config.ponder && ponderMoveUci) {
+      const chosenUci = attemptToUci(chosenAttempt);
+      let gameContinues = false;
+      try {
+        const afterBot = new Chess(fen);
+        afterBot.move(chosenAttempt);
+        gameContinues = !afterBot.isGameOver();
+      } catch {
+        gameContinues = false;
+      }
+
+      if (gameContinues) {
+        const nextUciMoves = [...uciMoves, chosenUci];
+        void (async () => {
+          try {
+            if (usedMultiPvScan) {
+              await client.setStrength({
+                limitStrength: false,
+                skillLevel: 20,
+                multipv: 1,
+              });
+            }
+            await client.startPonder({
+              startFen,
+              uciMoves: nextUciMoves,
+              ponderMoveUci,
+            });
+          } catch {
+            // Ponder isteğe bağlıdır; hata veya iptal sessizce geçilir
+          }
+        })();
+      }
+    } else if (usedMultiPvScan) {
+      void client
+        .setStrength({ limitStrength: false, skillLevel: 20, multipv: 1 })
+        .catch(() => {});
+    }
+
+    return {
+      attempt: chosenAttempt,
+      evalBeforeBot,
+      evalAfterBot,
+      botEvalCp,
+      phase,
+      eventTag,
+      depth: primaryEval.depth,
+      nps: primaryEval.nps,
+      catAndMouseStreak: nextStreak,
+      ponderMoveUci,
+      runtimeConfig: config,
+    };
+  }
+
+  private terminateEvilClient(): void {
+    const evil = this.evilClient;
+    this.evilClient = null;
+    this.evilRuntimeConfig = null;
+    this.evilLastPly = -1;
+    if (evil) {
+      evil.terminate();
+    }
+  }
+
   /**
    * Game Review başlamadan önce veya bot modundan çıkarken Stockfish'i mutlaka
-   * `UCI_LimitStrength = false` ve `Skill Level = 20` ile sıfırlar ve worker'ı sonlandırır.
+   * `UCI_LimitStrength = false` ve `Skill Level = 20` ile sıfırlar ve tüm worker'ları sonlandırır
+   * (yüksek Hash ayırmış Evil Mittens worker belleği anında iade edilir).
    */
   async resetAndTerminate(): Promise<void> {
+    this.terminateEvilClient();
+
     const client = this.client;
     this.client = null;
     if (!client) return;

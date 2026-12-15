@@ -24,6 +24,7 @@ import {
   SidePanel,
   type BotOpponentType,
   type BotPanelInfo,
+  type EvilMittensPanelInfo,
   type OnlineRoomInfo,
   type PunishmentPanelInfo,
 } from './components/SidePanel';
@@ -67,7 +68,20 @@ import {
   resolveBotPlayerColor,
   type BotElo,
   type BotSideChoice,
+  type EvilMittensMoveResult,
+  type EvilMittensTelemetryUpdate,
 } from './engine/botPlayer';
+import {
+  formatEvilMittensTelemetryBadge,
+  resolveEvilMittensRuntimeConfig,
+} from './engine/engineCapabilities';
+import type { EvilMittensPlayStyle } from './engine/evilMittensBrain';
+import {
+  evaluatePlayerMoveDelta,
+  pickEvilMittensTaunt,
+  type EvilMittensEvent,
+  type EvilMittensMood,
+} from './engine/evilMittensTaunts';
 import { BADGE_META } from './engine/badges';
 import {
   inspectTouchedPieceDanger,
@@ -105,6 +119,8 @@ import {
   type TransportConnectionStatus,
 } from './extensions/transport';
 import {
+  playEvilMittensMeow,
+  playEvilMittensPurr,
   playGameEndSound,
   playHorrorFailureStinger,
   playHorrorGreatStinger,
@@ -142,6 +158,7 @@ interface BotMeta {
   elo: BotElo;
   sideChoice: BotSideChoice;
   playerColor: PieceColor;
+  evilMittensStyle: EvilMittensPlayStyle;
 }
 
 interface BlunderLaserFlow {
@@ -335,6 +352,8 @@ export function App() {
   const [botMeta, setBotMeta] = useState<BotMeta | null>(null);
   const [preferredBotOpponent, setPreferredBotOpponent] =
     useState<BotOpponentType>('coach');
+  const [preferredEvilMittensStyle, setPreferredEvilMittensStyle] =
+    useState<EvilMittensPlayStyle>('cat_and_mouse');
   const [preferredBotElo, setPreferredBotElo] = useState<BotElo>(1200);
   const [preferredBotSide, setPreferredBotSide] = useState<BotSideChoice>('w');
   const [timeControlId, setTimeControlId] =
@@ -343,6 +362,29 @@ export function App() {
   const [gameMetadata, setGameMetadata] = useState<GameMetadata | null>(null);
   const [lastEloDelta, setLastEloDelta] = useState<number | null>(null);
   const [gameSessionId, setGameSessionId] = useState(1);
+
+  // Evil Mittens (1 ELO) canlı replik, ruh hali ve motor telemetri durumları
+  const evilMittensRecentTauntsRef = useRef<string[]>([]);
+  const evilMittensGoodStreakRef = useRef<number>(0);
+  const evilMittensPrevBotEvalRef = useRef<number | null>(null);
+  const evilMittensPurrPlayedRef = useRef<boolean>(false);
+  const evilMittensLowTimeTauntedRef = useRef<boolean>(false);
+  const evilMittensEndTauntedSessionRef = useRef<number>(0);
+  const [evilMittensTaunt, setEvilMittensTaunt] = useState<{
+    text: string;
+    mood: EvilMittensMood;
+    event: EvilMittensEvent;
+  }>(() => {
+    const { pick } = pickEvilMittensTaunt('game_start');
+    return { text: pick.text, mood: pick.mood, event: pick.event };
+  });
+  const [evilMittensTelemetry, setEvilMittensTelemetry] = useState<{
+    badge: string;
+    depth: number | null;
+  }>(() => ({
+    badge: formatEvilMittensTelemetryBadge(resolveEvilMittensRuntimeConfig()),
+    depth: null,
+  }));
 
   // Canlı Koç Levy maçı, sarı yıldırım önizleme, kırmızı lazer & 5 bulmaca ceza modu durumları
   const liveCoachCtrlRef = useRef<LiveCoachController | null>(null);
@@ -583,12 +625,19 @@ export function App() {
   const activeBotConfig: BotGameConfig | null = useMemo(
     () =>
       !onlineMeta && botMeta
-        ? { elo: botMeta.elo, playerColor: botMeta.playerColor }
+        ? {
+            opponentType: botMeta.opponentType,
+            elo: botMeta.elo,
+            playerColor: botMeta.playerColor,
+            evilMittensStyle: botMeta.evilMittensStyle,
+          }
         : null,
     [onlineMeta, botMeta]
   );
 
   const isLiveCoachMode = !onlineMeta && botMeta?.opponentType === 'coach';
+  const isEvilMittensMode =
+    !onlineMeta && botMeta?.opponentType === 'evil_mittens';
   const livePreEvalRef = useRef<PositionEval | null>(null);
   livePreEvalRef.current = livePreEval;
   const botMetaRef = useRef<BotMeta | null>(null);
@@ -596,6 +645,117 @@ export function App() {
   const onlineMetaRef = useRef<OnlineMeta | null>(null);
   onlineMetaRef.current = onlineMeta;
   const detectedOpeningNameRef = useRef<string | null>(null);
+
+  const triggerEvilMittensTaunt = useCallback(
+    (
+      event: EvilMittensEvent,
+      sound: 'none' | 'cute' | 'eerie' | 'purr' = 'none'
+    ) => {
+      const { pick, nextRecentIds } = pickEvilMittensTaunt(
+        event,
+        evilMittensRecentTauntsRef.current
+      );
+      evilMittensRecentTauntsRef.current = nextRecentIds;
+      setEvilMittensTaunt({
+        text: pick.text,
+        mood: pick.mood,
+        event: pick.event,
+      });
+      if (sound === 'cute') {
+        playEvilMittensMeow('cute');
+      } else if (sound === 'eerie') {
+        playEvilMittensMeow('eerie');
+      } else if (sound === 'purr') {
+        playEvilMittensPurr();
+      }
+    },
+    []
+  );
+
+  const resetEvilMittensSession = useCallback(
+    (activate: boolean) => {
+      evilMittensGoodStreakRef.current = 0;
+      evilMittensPrevBotEvalRef.current = null;
+      evilMittensPurrPlayedRef.current = false;
+      evilMittensLowTimeTauntedRef.current = false;
+      setEvilMittensTelemetry({
+        badge: formatEvilMittensTelemetryBadge(
+          resolveEvilMittensRuntimeConfig()
+        ),
+        depth: null,
+      });
+      if (activate) {
+        triggerEvilMittensTaunt('game_start', 'cute');
+      }
+    },
+    [triggerEvilMittensTaunt]
+  );
+
+  const handleEvilMittensTelemetry = useCallback(
+    (update: EvilMittensTelemetryUpdate) => {
+      setEvilMittensTelemetry({
+        badge: formatEvilMittensTelemetryBadge(update.runtimeConfig),
+        depth: update.depth,
+      });
+    },
+    []
+  );
+
+  const handleEvilMittensMoveResult = useCallback(
+    (result: EvilMittensMoveResult) => {
+      setEvilMittensTelemetry({
+        badge: formatEvilMittensTelemetryBadge(result.runtimeConfig),
+        depth: result.depth > 0 ? result.depth : null,
+      });
+
+      const prevEval = evilMittensPrevBotEvalRef.current;
+      let goodStreakTriggered = false;
+      if (result.botEvalCp !== null) {
+        const delta = evaluatePlayerMoveDelta({
+          prevBotEvalCp: prevEval,
+          currBotEvalCp: result.botEvalCp,
+          currentGoodStreak: evilMittensGoodStreakRef.current,
+        });
+        evilMittensGoodStreakRef.current = delta.nextGoodStreak;
+        goodStreakTriggered = delta.goodStreakTriggered;
+        evilMittensPrevBotEvalRef.current = result.botEvalCp;
+      }
+
+      if (result.eventTag === 'underpromotion_mate') {
+        triggerEvilMittensTaunt('underpromotion_mate', 'eerie');
+        return;
+      }
+      if (result.eventTag === 'extra_queen') {
+        triggerEvilMittensTaunt('extra_queen', 'eerie');
+        return;
+      }
+      if (result.eventTag === 'player_cheap_trick') {
+        triggerEvilMittensTaunt('player_cheap_trick', 'eerie');
+        return;
+      }
+      if (result.eventTag === 'player_blunder') {
+        triggerEvilMittensTaunt('player_blunder', 'eerie');
+        return;
+      }
+      if (result.eventTag === 'cat_and_mouse') {
+        if (!evilMittensPurrPlayedRef.current) {
+          evilMittensPurrPlayedRef.current = true;
+          triggerEvilMittensTaunt('cat_and_mouse', 'purr');
+        } else {
+          triggerEvilMittensTaunt('cat_and_mouse');
+        }
+        return;
+      }
+      if (result.eventTag === 'troll_opening') {
+        triggerEvilMittensTaunt('troll_opening');
+        return;
+      }
+      if (goodStreakTriggered) {
+        triggerEvilMittensTaunt('player_good_streak');
+      }
+    },
+    [triggerEvilMittensTaunt]
+  );
 
   const clearLiveCoachTimers = useCallback(() => {
     if (laserTimerRef.current !== null) {
@@ -730,10 +890,14 @@ export function App() {
     initialMoves: initial.initialMoves,
     initialResignedBy: initial.initialResignedBy,
     botConfig: activeBotConfig,
+    clocks,
+    incrementMs: tcConfig.incrementSeconds * 1000,
     pauseBotReply,
     autoQueenPromotion: settings.autoQueenPromotion,
     onMoveCommitted: handleMoveCommitted,
     onPlayerMoveCommitted: handlePlayerMoveCommitted,
+    onBotMoveResult: handleEvilMittensMoveResult,
+    onEvilMittensTelemetry: handleEvilMittensTelemetry,
     onStateChange: handleStateChange,
   });
 
@@ -1093,6 +1257,76 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [isClockRunning, game.liveTurn, game.handleTimeout]);
 
+  // Evil Mittens: oyuncunun süresi 20 saniyenin altına düştüğünde özel replik tetikle
+  useEffect(() => {
+    if (
+      !isEvilMittensMode ||
+      !botMeta ||
+      game.gameResult.status !== 'playing' ||
+      game.isReviewMode ||
+      !clocks ||
+      evilMittensLowTimeTauntedRef.current
+    ) {
+      return;
+    }
+    const playerRemaining = clocks[botMeta.playerColor];
+    if (playerRemaining > 0 && playerRemaining < 20_000) {
+      evilMittensLowTimeTauntedRef.current = true;
+      triggerEvilMittensTaunt('player_low_time');
+    }
+  }, [
+    isEvilMittensMode,
+    botMeta,
+    game.gameResult.status,
+    game.isReviewMode,
+    clocks,
+    triggerEvilMittensTaunt,
+  ]);
+
+  // Evil Mittens: maç sonu olay replikleri (mat, pes, beraberlik, şok yenilgi)
+  useEffect(() => {
+    if (!isEvilMittensMode || !botMeta || game.gameResult.status !== 'finished') {
+      return;
+    }
+    if (evilMittensEndTauntedSessionRef.current === gameSessionId) {
+      return;
+    }
+    evilMittensEndTauntedSessionRef.current = gameSessionId;
+
+    if (
+      game.gameResult.reason === 'resignation' &&
+      game.gameResult.winner !== botMeta.playerColor
+    ) {
+      triggerEvilMittensTaunt('player_resign', 'eerie');
+      return;
+    }
+    if (game.gameResult.winner === 'draw') {
+      triggerEvilMittensTaunt('player_draw');
+      return;
+    }
+    if (game.gameResult.winner === botMeta.playerColor) {
+      triggerEvilMittensTaunt('player_win');
+      return;
+    }
+    // Final Şov (at/fil terfisiyle mat) repliği az önce tetiklendiyse onu ezme
+    setEvilMittensTaunt((prev) => {
+      if (prev.event === 'underpromotion_mate') return prev;
+      const { pick, nextRecentIds } = pickEvilMittensTaunt(
+        'bot_win',
+        evilMittensRecentTauntsRef.current
+      );
+      evilMittensRecentTauntsRef.current = nextRecentIds;
+      playEvilMittensMeow('eerie');
+      return { text: pick.text, mood: pick.mood, event: pick.event };
+    });
+  }, [
+    isEvilMittensMode,
+    botMeta,
+    game.gameResult,
+    gameSessionId,
+    triggerEvilMittensTaunt,
+  ]);
+
   // Oyun bittiğinde giriş yapmış kullanıcının ELO ve maç geçmişini güncelle
   const recordedGameRef = useRef<number>(0);
   useEffect(() => {
@@ -1128,14 +1362,18 @@ export function App() {
     const opponentName = isOnline
       ? (opponentProfile?.username ?? 'Online Rakip')
       : isBot && botMeta
-        ? botMeta.opponentType === 'coach'
-          ? `Koç Levy (${botMeta.elo})`
-          : `Bot (${botMeta.elo})`
+        ? botMeta.opponentType === 'evil_mittens'
+          ? 'Evil Mittens (1)'
+          : botMeta.opponentType === 'coach'
+            ? `Koç Levy (${botMeta.elo})`
+            : `Bot (${botMeta.elo})`
         : 'Yerel Rakip';
     const opponentElo = isOnline
       ? (opponentProfile?.elo ?? DEFAULT_ELO)
       : isBot && botMeta
-        ? botMeta.elo
+        ? botMeta.opponentType === 'evil_mittens'
+          ? 1
+          : botMeta.elo
         : undefined;
 
     const rated = isOnline && Boolean(onlineMeta?.rated);
@@ -1278,9 +1516,12 @@ export function App() {
       setLastEloDelta(null);
       setGameMetadata(null);
       setGameSessionId((n) => n + 1);
+      if (botMeta?.opponentType === 'evil_mittens') {
+        resetEvilMittensSession(true);
+      }
       game.hydrateGame([], null);
     },
-    [game, resetClocksFor]
+    [botMeta?.opponentType, game, resetClocksFor, resetEvilMittensSession]
   );
 
   const switchToLocalMode = useCallback(() => {
@@ -1292,6 +1533,7 @@ export function App() {
     }
     setBotMeta(null);
     resetLiveCoachSession(null);
+    resetEvilMittensSession(false);
     setGameMetadata(null);
     setLastEloDelta(null);
     setBoardFlipped(false);
@@ -1310,6 +1552,7 @@ export function App() {
     supabaseConfigError,
     resetClocksFor,
     resetLiveCoachSession,
+    resetEvilMittensSession,
     timeControlId,
   ]);
 
@@ -1331,9 +1574,11 @@ export function App() {
       elo: preferredBotElo,
       sideChoice: preserveCustomFen ? playerColor : preferredBotSide,
       playerColor,
+      evilMittensStyle: preferredEvilMittensStyle,
     };
     setBotMeta(nextMeta);
     resetLiveCoachSession(nextMeta);
+    resetEvilMittensSession(nextMeta.opponentType === 'evil_mittens');
     setGameMetadata(null);
     setLastEloDelta(null);
     setBoardFlipped(false);
@@ -1347,10 +1592,12 @@ export function App() {
     game,
     onlineMeta,
     preferredBotOpponent,
+    preferredEvilMittensStyle,
     preferredBotElo,
     preferredBotSide,
     resetClocksFor,
     resetLiveCoachSession,
+    resetEvilMittensSession,
     timeControlId,
   ]);
 
@@ -1359,6 +1606,8 @@ export function App() {
       setPreferredBotOpponent(opponentType);
       const sideChoice = botMeta?.sideChoice ?? preferredBotSide;
       const elo = botMeta?.elo ?? preferredBotElo;
+      const evilMittensStyle =
+        botMeta?.evilMittensStyle ?? preferredEvilMittensStyle;
       const preserveCustomFen =
         game.startFen !== START_FEN && game.moves.length === 0;
       const playerColor = preserveCustomFen
@@ -1369,9 +1618,11 @@ export function App() {
         elo,
         sideChoice,
         playerColor,
+        evilMittensStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
+      resetEvilMittensSession(opponentType === 'evil_mittens');
       setGameMetadata(null);
       setLastEloDelta(null);
       setGameSessionId((n) => n + 1);
@@ -1385,10 +1636,24 @@ export function App() {
       game,
       preferredBotElo,
       preferredBotSide,
+      preferredEvilMittensStyle,
       resetClocksFor,
       resetLiveCoachSession,
+      resetEvilMittensSession,
       timeControlId,
     ]
+  );
+
+  // Evil Mittens oyun tarzı yalnızca maç başlamadan önce (moves.length === 0) değiştirilebilir
+  const handleChangeEvilMittensStyle = useCallback(
+    (style: EvilMittensPlayStyle) => {
+      if (game.moves.length > 0) return;
+      setPreferredEvilMittensStyle(style);
+      setBotMeta((prev) =>
+        prev ? { ...prev, evilMittensStyle: style } : prev
+      );
+    },
+    [game.moves.length]
   );
 
   const handleChangeBotElo = useCallback(
@@ -1396,11 +1661,14 @@ export function App() {
       setPreferredBotElo(elo);
       const opponentType = botMeta?.opponentType ?? preferredBotOpponent;
       const sideChoice = botMeta?.sideChoice ?? preferredBotSide;
+      const evilMittensStyle =
+        botMeta?.evilMittensStyle ?? preferredEvilMittensStyle;
       const nextMeta: BotMeta = {
         opponentType,
         elo,
         sideChoice,
         playerColor: resolveBotPlayerColor(sideChoice),
+        evilMittensStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
@@ -1415,6 +1683,7 @@ export function App() {
       game,
       preferredBotOpponent,
       preferredBotSide,
+      preferredEvilMittensStyle,
       resetClocksFor,
       resetLiveCoachSession,
       timeControlId,
@@ -1426,14 +1695,18 @@ export function App() {
       setPreferredBotSide(sideChoice);
       const opponentType = botMeta?.opponentType ?? preferredBotOpponent;
       const elo = botMeta?.elo ?? preferredBotElo;
+      const evilMittensStyle =
+        botMeta?.evilMittensStyle ?? preferredEvilMittensStyle;
       const nextMeta: BotMeta = {
         opponentType,
         elo,
         sideChoice,
         playerColor: resolveBotPlayerColor(sideChoice),
+        evilMittensStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
+      resetEvilMittensSession(opponentType === 'evil_mittens');
       setGameMetadata(null);
       setLastEloDelta(null);
       setGameSessionId((n) => n + 1);
@@ -1445,8 +1718,10 @@ export function App() {
       game,
       preferredBotOpponent,
       preferredBotElo,
+      preferredEvilMittensStyle,
       resetClocksFor,
       resetLiveCoachSession,
+      resetEvilMittensSession,
       timeControlId,
     ]
   );
@@ -1460,14 +1735,25 @@ export function App() {
       const nextMeta: BotMeta = {
         ...botMeta,
         playerColor: resolveBotPlayerColor(botMeta.sideChoice),
+        evilMittensStyle: preferredEvilMittensStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
+      resetEvilMittensSession(nextMeta.opponentType === 'evil_mittens');
     } else {
       resetLiveCoachSession(null);
+      resetEvilMittensSession(false);
     }
     game.handleNewGame();
-  }, [botMeta, game, resetClocksFor, resetLiveCoachSession, timeControlId]);
+  }, [
+    botMeta,
+    game,
+    preferredEvilMittensStyle,
+    resetClocksFor,
+    resetLiveCoachSession,
+    resetEvilMittensSession,
+    timeControlId,
+  ]);
 
   const handleTakebackWithCoach = useCallback(() => {
     const prevLen = game.moves.length;
@@ -1482,7 +1768,22 @@ export function App() {
       setRagePreviewReason(null);
       prevRagePreviewRef.current = null;
     }
-  }, [game, isLiveCoachMode, botMeta]);
+    if (isEvilMittensMode && prevLen > 0) {
+      evilMittensPrevBotEvalRef.current = null;
+      triggerEvilMittensTaunt('player_takeback');
+    }
+  }, [game, isLiveCoachMode, isEvilMittensMode, botMeta, triggerEvilMittensTaunt]);
+
+  const handleRequestHint = useCallback(() => {
+    if (
+      isEvilMittensMode &&
+      game.gameResult.status === 'playing' &&
+      !game.isReviewMode
+    ) {
+      triggerEvilMittensTaunt('player_hint_used');
+    }
+    void game.requestHint();
+  }, [game, isEvilMittensMode, triggerEvilMittensTaunt]);
 
   const handleCreateRoom = useCallback(() => {
     setActiveView('play');
@@ -1929,6 +2230,7 @@ export function App() {
           color === 'w' ? gameMetadata.whiteTitle : gameMetadata.blackTitle,
         eloDelta: null,
         coachMood: null as CoachMood | null,
+        evilMittensMood: null as EvilMittensMood | null,
       };
     }
 
@@ -1940,6 +2242,7 @@ export function App() {
           rating: user ? user.ratings[tcConfig.category] : DEFAULT_ELO,
           eloDelta: lastEloDelta,
           coachMood: null as CoachMood | null,
+          evilMittensMood: null as EvilMittensMood | null,
         };
       }
       return {
@@ -1947,6 +2250,7 @@ export function App() {
         rating: opponentProfile?.elo,
         eloDelta: null,
         coachMood: null as CoachMood | null,
+        evilMittensMood: null as EvilMittensMood | null,
       };
     }
 
@@ -1958,6 +2262,17 @@ export function App() {
           rating: user ? user.ratings[tcConfig.category] : undefined,
           eloDelta: null,
           coachMood: null as CoachMood | null,
+          evilMittensMood: null as EvilMittensMood | null,
+        };
+      }
+      if (botMeta.opponentType === 'evil_mittens') {
+        return {
+          label: 'Evil Mittens',
+          rating: 1,
+          title: undefined,
+          eloDelta: null,
+          coachMood: null as CoachMood | null,
+          evilMittensMood: evilMittensTaunt.mood,
         };
       }
       const isCoach = botMeta.opponentType === 'coach';
@@ -1967,6 +2282,7 @@ export function App() {
         title: isCoach ? 'IM' : undefined,
         eloDelta: null,
         coachMood: isCoach ? (liveCoachMood ?? 'welcome') : null,
+        evilMittensMood: null as EvilMittensMood | null,
       };
     }
 
@@ -1976,6 +2292,7 @@ export function App() {
         color === 'w' && user ? user.ratings[tcConfig.category] : undefined,
       eloDelta: null,
       coachMood: null as CoachMood | null,
+      evilMittensMood: null as EvilMittensMood | null,
     };
   };
 
@@ -1999,6 +2316,19 @@ export function App() {
           sideChoice: botMeta.sideChoice,
           playerColor: botMeta.playerColor,
           thinking: game.botThinking,
+          evilMittensStyle: botMeta.evilMittensStyle,
+        }
+      : null;
+
+  const evilMittensPanelInfo: EvilMittensPanelInfo | null =
+    isEvilMittensMode && botMeta
+      ? {
+          mood: evilMittensTaunt.mood,
+          tauntText: evilMittensTaunt.text,
+          playStyle: botMeta.evilMittensStyle,
+          telemetryBadge: evilMittensTelemetry.badge,
+          searchDepth: evilMittensTelemetry.depth,
+          initializing: game.botThinking && evilMittensTelemetry.depth === null,
         }
       : null;
 
@@ -2023,28 +2353,52 @@ export function App() {
         }
       : null;
 
-  const currentExportPgn = useMemo(
-    () =>
-      exportGameToPgn(
-        game.moves,
-        {
-          ...gameMetadata,
-          opening: game.detectedOpening?.name ?? gameMetadata?.opening,
-          eco: game.detectedOpening?.eco ?? gameMetadata?.eco,
-          timeControl: tcConfig.label,
-        },
-        game.gameResult,
-        game.startFen
-      ),
-    [
+  const currentExportPgn = useMemo(() => {
+    const botHeaders: Partial<GameMetadata> =
+      !gameMetadata && isEvilMittensMode && botMeta
+        ? {
+            whiteName:
+              botMeta.playerColor === 'w'
+                ? (user?.displayName ?? 'Oyuncu')
+                : 'Evil Mittens',
+            blackName:
+              botMeta.playerColor === 'b'
+                ? (user?.displayName ?? 'Oyuncu')
+                : 'Evil Mittens',
+            whiteElo:
+              botMeta.playerColor === 'w'
+                ? user?.ratings[tcConfig.category]
+                : 1,
+            blackElo:
+              botMeta.playerColor === 'b'
+                ? user?.ratings[tcConfig.category]
+                : 1,
+          }
+        : {};
+    return exportGameToPgn(
       game.moves,
-      gameMetadata,
-      game.detectedOpening,
-      tcConfig.label,
+      {
+        ...botHeaders,
+        ...gameMetadata,
+        opening: game.detectedOpening?.name ?? gameMetadata?.opening,
+        eco: game.detectedOpening?.eco ?? gameMetadata?.eco,
+        timeControl: tcConfig.label,
+      },
       game.gameResult,
-      game.startFen,
-    ]
-  );
+      game.startFen
+    );
+  }, [
+    game.moves,
+    gameMetadata,
+    isEvilMittensMode,
+    botMeta,
+    user,
+    tcConfig.category,
+    game.detectedOpening,
+    tcConfig.label,
+    game.gameResult,
+    game.startFen,
+  ]);
 
   const puzzleMaterial = useMemo(
     () => getMaterialSummary(puzzleFen),
@@ -2186,6 +2540,7 @@ export function App() {
                   title={topProps.title}
                   eloDelta={topProps.eloDelta}
                   coachMood={topProps.coachMood}
+                  evilMittensMood={topProps.evilMittensMood}
                   clockMs={clocks ? clocks[topColor] : null}
                   isTurn={
                     game.gameResult.status === 'playing' &&
@@ -2242,6 +2597,7 @@ export function App() {
                   title={bottomProps.title}
                   eloDelta={bottomProps.eloDelta}
                   coachMood={bottomProps.coachMood}
+                  evilMittensMood={bottomProps.evilMittensMood}
                   clockMs={clocks ? clocks[bottomColor] : null}
                   isTurn={
                     game.gameResult.status === 'playing' &&
@@ -2400,6 +2756,7 @@ export function App() {
               envWarning={envWarning}
               onlineRoom={onlineRoomInfo}
               botInfo={botPanelInfo}
+              evilMittensInfo={evilMittensPanelInfo}
               timeControlId={timeControlId}
               onlineRated={onlineRated}
               gameMetadata={gameMetadata}
@@ -2436,6 +2793,7 @@ export function App() {
               onSelectLocalMode={switchToLocalMode}
               onSelectBotMode={switchToBotMode}
               onChangeBotOpponentType={handleChangeBotOpponentType}
+              onChangeEvilMittensStyle={handleChangeEvilMittensStyle}
               onChangeBotElo={handleChangeBotElo}
               onChangeBotSide={handleChangeBotSide}
               onCreateRoom={handleCreateRoom}
@@ -2447,7 +2805,7 @@ export function App() {
               onStartReview={() => void game.startReview()}
               onCancelReview={game.cancelReview}
               onTakeback={handleTakebackWithCoach}
-              onRequestHint={() => void game.requestHint()}
+              onRequestHint={handleRequestHint}
               onOfferDraw={handleOfferDraw}
               onRespondDraw={handleRespondDraw}
               onOfferRematch={handleOfferRematch}

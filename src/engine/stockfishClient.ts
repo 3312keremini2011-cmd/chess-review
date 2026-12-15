@@ -1,22 +1,130 @@
+import { Chess } from 'chess.js';
 import type { PieceColor } from '../types/chess';
 import type { EvalScore, PositionEval, PvLine } from '../types/review';
-import { getTurn } from '../core/chessRules';
+import { getTurn, START_FEN } from '../core/chessRules';
 import { scoreToWinPercentWhite } from './classification';
 
 export const ENGINE_WORKER_URL = '/engine/stockfish-19-lite-single.js';
 export const DEFAULT_ANALYSIS_DEPTH = 12;
 export const DEFAULT_MULTIPV = 2;
 
+export interface StockfishInitOptions {
+  workerUrl?: string;
+  multiThreaded?: boolean;
+  multipv?: number;
+  threads?: number;
+  hashMb?: number;
+  ponder?: boolean;
+  moveOverheadMs?: number;
+}
+
+export type SearchSpec =
+  | { mode: 'depth'; depth: number }
+  | { mode: 'movetime'; movetimeMs: number }
+  | {
+      mode: 'clock';
+      wtimeMs: number;
+      btimeMs: number;
+      wincMs: number;
+      bincMs: number;
+      maxMovetimeMs?: number;
+    };
+
 export interface ParsedInfoLine {
   depth: number;
   multipv: number;
   score: EvalScore;
   pv: string[];
+  nps?: number;
+}
+
+export interface SearchInfoUpdate {
+  depth: number;
+  multipv: number;
+  score: EvalScore;
+  pv: string[];
+  nps?: number;
+}
+
+export interface ExtendedPositionEval extends PositionEval {
+  ponderMoveUci?: string;
+  nps?: number;
+}
+
+export interface EvaluateWithHistoryOptions {
+  startFen: string;
+  uciMoves: readonly string[];
+  currentFen?: string;
+  search: SearchSpec;
+  signal?: AbortSignal;
+  onInfo?: (info: SearchInfoUpdate) => void;
+}
+
+export interface PonderStartOptions {
+  startFen: string;
+  uciMoves: readonly string[];
+  ponderMoveUci: string;
+  currentFenAfterPonder?: string;
+  search?: SearchSpec;
+  onInfo?: (info: SearchInfoUpdate) => void;
+}
+
+export interface StockfishStrengthOptions {
+  limitStrength: boolean;
+  elo?: number;
+  skillLevel?: number;
+  multipv?: number;
 }
 
 function normalizeSignedValue(rawValue: number, sign: 1 | -1): number {
   const scaled = rawValue * sign;
   return scaled === 0 ? 0 : scaled;
+}
+
+export function buildPositionCommand(
+  startFen: string,
+  uciMoves: readonly string[] = []
+): string {
+  const cleanMoves = uciMoves.filter(Boolean);
+  const trimmedFen = startFen.trim();
+  const base =
+    !trimmedFen || trimmedFen === START_FEN
+      ? 'position startpos'
+      : `position fen ${trimmedFen}`;
+  return cleanMoves.length > 0 ? `${base} moves ${cleanMoves.join(' ')}` : base;
+}
+
+export function buildGoCommand(search: SearchSpec, ponder = false): string {
+  const prefix = ponder ? 'go ponder ' : 'go ';
+  switch (search.mode) {
+    case 'depth':
+      return `${prefix}depth ${Math.max(1, Math.round(search.depth))}`;
+    case 'movetime':
+      return `${prefix}movetime ${Math.max(50, Math.round(search.movetimeMs))}`;
+    case 'clock':
+      return `${prefix}wtime ${Math.max(10, Math.round(search.wtimeMs))} btime ${Math.max(10, Math.round(search.btimeMs))} winc ${Math.max(0, Math.round(search.wincMs))} binc ${Math.max(0, Math.round(search.bincMs))}`;
+  }
+}
+
+export function parseBestMoveLine(
+  line: string
+): { bestMoveUci: string; ponderMoveUci?: string } | null {
+  if (!line.startsWith('bestmove ')) return null;
+  const tokens = line.trim().split(/\s+/);
+  const bestRaw = tokens[1] ?? '';
+  const bestMoveUci = bestRaw === '(none)' ? '' : bestRaw;
+  let ponderMoveUci: string | undefined;
+  const ponderIdx = tokens.indexOf('ponder');
+  if (ponderIdx !== -1 && tokens[ponderIdx + 1]) {
+    const ponderRaw = tokens[ponderIdx + 1];
+    if (ponderRaw !== '(none)') {
+      ponderMoveUci = ponderRaw;
+    }
+  }
+  return {
+    bestMoveUci,
+    ...(ponderMoveUci ? { ponderMoveUci } : {}),
+  };
 }
 
 export function parseInfoLine(
@@ -33,6 +141,7 @@ export function parseInfoLine(
   const depthMatch = line.match(/\bdepth\s+(\d+)/);
   const multipvMatch = line.match(/\bmultipv\s+(\d+)/);
   const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
+  const npsMatch = line.match(/\bnps\s+(\d+)/);
   const pvMatch = line.match(/\bpv\s+(.+)$/);
 
   if (!depthMatch || !scoreMatch) return null;
@@ -41,10 +150,18 @@ export function parseInfoLine(
   const multipv = multipvMatch ? Number(multipvMatch[1]) : 1;
   const rawType = scoreMatch[1] as 'cp' | 'mate';
   const rawValue = Number(scoreMatch[2]);
+  const nps = npsMatch ? Number(npsMatch[1]) : undefined;
 
-  if (!Number.isFinite(depth) || !Number.isFinite(multipv) || !Number.isFinite(rawValue)) {
+  if (
+    !Number.isFinite(depth) ||
+    !Number.isFinite(multipv) ||
+    !Number.isFinite(rawValue)
+  ) {
     return null;
   }
+
+  const npsField =
+    nps !== undefined && Number.isFinite(nps) ? { nps } : {};
 
   // Stockfish skoru hamle sırasındaki tarafın bakış açısından verir -> Beyaz perspektifine çevir
   const sign: 1 | -1 = turn === 'w' ? 1 : -1;
@@ -57,6 +174,7 @@ export function parseInfoLine(
         multipv,
         score: { type: 'mate', value: turn === 'w' ? -1 : 1 },
         pv: [],
+        ...npsField,
       };
     }
     if (rawType === 'cp' && rawValue === 0 && depth === 0) {
@@ -65,6 +183,7 @@ export function parseInfoLine(
         multipv,
         score: { type: 'cp', value: 0 },
         pv: [],
+        ...npsField,
       };
     }
     return null;
@@ -81,7 +200,7 @@ export function parseInfoLine(
   const pv = pvMatch[1].trim().split(/\s+/).filter(Boolean);
   if (pv.length === 0) return null;
 
-  return { depth, multipv, score, pv };
+  return { depth, multipv, score, pv, ...npsField };
 }
 
 /**
@@ -142,44 +261,188 @@ export function selectConsistentPvLines(
   return { lines: ordered, primaryLine: ordered[0] };
 }
 
-export interface StockfishStrengthOptions {
-  limitStrength: boolean;
-  elo?: number;
-  skillLevel?: number;
-  multipv?: number;
+function deriveFenAndTurn(
+  startFen: string,
+  uciMoves: readonly string[],
+  currentFen?: string
+): { fen: string; turn: PieceColor } {
+  if (currentFen) {
+    return { fen: currentFen, turn: getTurn(currentFen) };
+  }
+  const cleanMoves = uciMoves.filter(Boolean);
+  const baseFen = startFen.trim() || START_FEN;
+  if (cleanMoves.length === 0) {
+    return { fen: baseFen, turn: getTurn(baseFen) };
+  }
+  try {
+    const chess = new Chess(baseFen);
+    for (const uci of cleanMoves) {
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci.length >= 5 ? uci[4] : undefined;
+      chess.move({ from, to, promotion });
+    }
+    const fen = chess.fen();
+    return { fen, turn: chess.turn() };
+  } catch {
+    const startTurn = getTurn(baseFen);
+    const turn: PieceColor =
+      cleanMoves.length % 2 === 0
+        ? startTurn
+        : startTurn === 'w'
+          ? 'b'
+          : 'w';
+    return { fen: baseFen, turn };
+  }
+}
+
+interface ActivePonderState {
+  startFen: string;
+  uciMoves: string[];
+  ponderMoveUci: string;
+  fen: string;
+  turn: PieceColor;
+  sentWithSearch: boolean;
+  linesByDepth: Map<number, Map<number, PvLine>>;
+  terminalScore: EvalScore | null;
+  lastNps?: number;
+  maxDepthSeen: number;
+  onInfo?: (info: SearchInfoUpdate) => void;
+  listener: (line: string) => void;
+  completedEval: ExtendedPositionEval | null;
 }
 
 /**
- * Single-threaded Stockfish 19 Lite WASM Web Worker istemcisi.
- * SharedArrayBuffer veya COOP/COEP başlığı gerektirmez.
+ * Stockfish 19 WASM Web Worker istemcisi.
+ * Hem tek çekirdekli (`stockfish-19-lite-single.js`) hem de COOP/COEP + SharedArrayBuffer
+ * altında çoklu çekirdekli (`stockfish-19-lite.js`, `Threads`, `Hash`, `Ponder`, saat yönetimi,
+ * tam hamle geçmişi) çalışmayı destekler.
  */
 export class StockfishClient {
   private worker: Worker | null = null;
   private isReady = false;
+  private workerUrl = ENGINE_WORKER_URL;
+  private multiThreaded = false;
   private currentMultiPv = DEFAULT_MULTIPV;
+  private currentThreads = 1;
+  private currentHashMb: number | null = null;
+  private currentPonder = false;
+  private currentMoveOverheadMs: number | null = null;
   private needsSync = false;
   private pendingOp: Promise<void> = Promise.resolve();
   private listeners = new Set<(line: string) => void>();
   private errorListeners = new Set<(err: Error) => void>();
+  private activePonder: ActivePonderState | null = null;
+  private visibilityBound = false;
 
-  async init(multipv = DEFAULT_MULTIPV, signal?: AbortSignal): Promise<void> {
+  private readonly handleVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.stopPonder();
+    }
+  };
+
+  private bindVisibilityListener(): void {
+    if (this.visibilityBound || typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    this.visibilityBound = true;
+  }
+
+  private unbindVisibilityListener(): void {
+    if (!this.visibilityBound || typeof document === 'undefined') return;
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.visibilityBound = false;
+  }
+
+  async init(
+    optionsOrMultipv: number | StockfishInitOptions = DEFAULT_MULTIPV,
+    signal?: AbortSignal
+  ): Promise<void> {
     if (signal?.aborted) {
       throw new DOMException('Analiz iptal edildi', 'AbortError');
     }
 
+    const opts: StockfishInitOptions =
+      typeof optionsOrMultipv === 'number'
+        ? { multipv: optionsOrMultipv }
+        : optionsOrMultipv;
+
+    const targetWorkerUrl = opts.workerUrl ?? ENGINE_WORKER_URL;
+    const targetMultiThreaded = Boolean(opts.multiThreaded);
+    const targetMultiPv = opts.multipv ?? DEFAULT_MULTIPV;
+    const targetThreads =
+      targetMultiThreaded && opts.threads !== undefined
+        ? Math.max(1, Math.min(8, Math.round(opts.threads)))
+        : undefined;
+    const targetHashMb =
+      opts.hashMb !== undefined
+        ? Math.max(16, Math.min(256, Math.round(opts.hashMb)))
+        : undefined;
+    const targetPonder = opts.ponder;
+    const targetMoveOverheadMs =
+      opts.moveOverheadMs !== undefined
+        ? Math.max(0, Math.min(2000, Math.round(opts.moveOverheadMs)))
+        : undefined;
+
+    // Farklı worker URL veya threading profili istendiyse mevcut worker'ı kapatıp yeniden başlat
+    if (
+      this.worker &&
+      (this.workerUrl !== targetWorkerUrl ||
+        this.multiThreaded !== targetMultiThreaded)
+    ) {
+      this.terminate();
+    }
+
     if (this.worker && this.isReady) {
-      if (this.currentMultiPv !== multipv) {
-        this.send(`setoption name MultiPV value ${multipv}`);
+      this.stopPonder();
+      if (this.needsSync) {
         await this.waitForToken('isready', 'readyok', 10_000, signal);
-        this.currentMultiPv = multipv;
+        this.needsSync = false;
+      }
+
+      let changed = false;
+      if (targetThreads !== undefined && targetThreads !== this.currentThreads) {
+        this.send(`setoption name Threads value ${targetThreads}`);
+        this.currentThreads = targetThreads;
+        changed = true;
+      }
+      if (targetHashMb !== undefined && targetHashMb !== this.currentHashMb) {
+        this.send(`setoption name Hash value ${targetHashMb}`);
+        this.currentHashMb = targetHashMb;
+        changed = true;
+      }
+      if (targetPonder !== undefined && targetPonder !== this.currentPonder) {
+        this.send(`setoption name Ponder value ${targetPonder ? 'true' : 'false'}`);
+        this.currentPonder = targetPonder;
+        changed = true;
+      }
+      if (
+        targetMoveOverheadMs !== undefined &&
+        targetMoveOverheadMs !== this.currentMoveOverheadMs
+      ) {
+        this.send(`setoption name Move Overhead value ${targetMoveOverheadMs}`);
+        this.currentMoveOverheadMs = targetMoveOverheadMs;
+        changed = true;
+      }
+      if (this.currentMultiPv !== targetMultiPv) {
+        this.send(`setoption name MultiPV value ${targetMultiPv}`);
+        this.currentMultiPv = targetMultiPv;
+        changed = true;
+      }
+      if (changed) {
+        await this.waitForToken('isready', 'readyok', 10_000, signal);
       }
       return;
     }
 
     try {
-      this.worker = new Worker(ENGINE_WORKER_URL);
+      this.workerUrl = targetWorkerUrl;
+      this.multiThreaded = targetMultiThreaded;
+      this.worker = new Worker(targetWorkerUrl);
       this.worker.onmessage = (event: MessageEvent<unknown>) => {
-        const text = typeof event.data === 'string' ? event.data : String(event.data ?? '');
+        const text =
+          typeof event.data === 'string'
+            ? event.data
+            : String(event.data ?? '');
         for (const line of text.split(/\r?\n/)) {
           if (!line) continue;
           for (const fn of this.listeners) {
@@ -200,18 +463,73 @@ export class StockfishClient {
       };
 
       await this.waitForToken('uci', 'uciok', 15_000, signal);
+
+      if (targetThreads !== undefined) {
+        this.send(`setoption name Threads value ${targetThreads}`);
+        this.currentThreads = targetThreads;
+      } else {
+        this.currentThreads = 1;
+      }
+      if (targetHashMb !== undefined) {
+        this.send(`setoption name Hash value ${targetHashMb}`);
+        this.currentHashMb = targetHashMb;
+      } else {
+        this.currentHashMb = null;
+      }
+      if (targetPonder !== undefined) {
+        this.send(`setoption name Ponder value ${targetPonder ? 'true' : 'false'}`);
+        this.currentPonder = targetPonder;
+      } else {
+        this.currentPonder = false;
+      }
+      if (targetMoveOverheadMs !== undefined) {
+        this.send(`setoption name Move Overhead value ${targetMoveOverheadMs}`);
+        this.currentMoveOverheadMs = targetMoveOverheadMs;
+      } else {
+        this.currentMoveOverheadMs = null;
+      }
+
       this.send('setoption name UCI_LimitStrength value false');
       this.send('setoption name Skill Level value 20');
-      this.send(`setoption name MultiPV value ${multipv}`);
+      this.send(`setoption name MultiPV value ${targetMultiPv}`);
       this.send('ucinewgame');
       await this.waitForToken('isready', 'readyok', 10_000, signal);
-      this.currentMultiPv = multipv;
+      this.currentMultiPv = targetMultiPv;
       this.needsSync = false;
       this.isReady = true;
+      if (this.currentPonder) {
+        this.bindVisibilityListener();
+      }
     } catch (err) {
       this.terminate();
       throw err;
     }
+  }
+
+  /**
+   * Yeni oyun başlangıcı için motor önbelleğini sıfırlar (`ucinewgame` + `isready`).
+   */
+  newGame(signal?: AbortSignal): Promise<void> {
+    const run = this.pendingOp.then(() => this.newGameSerial(signal));
+    this.pendingOp = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async newGameSerial(signal?: AbortSignal): Promise<void> {
+    this.stopPonder();
+    if (!this.worker || !this.isReady) return;
+    if (signal?.aborted) {
+      throw new DOMException('Analiz iptal edildi', 'AbortError');
+    }
+    if (this.needsSync) {
+      await this.waitForToken('isready', 'readyok', 10_000, signal);
+      this.needsSync = false;
+    }
+    this.send('ucinewgame');
+    await this.waitForToken('isready', 'readyok', 10_000, signal);
   }
 
   /**
@@ -236,6 +554,7 @@ export class StockfishClient {
     options: StockfishStrengthOptions,
     signal?: AbortSignal
   ): Promise<void> {
+    this.stopPonder();
     const targetMultiPv = options.multipv ?? this.currentMultiPv;
     if (!this.worker || !this.isReady) {
       await this.init(targetMultiPv, signal);
@@ -356,7 +675,13 @@ export class StockfishClient {
   ): Promise<PositionEval> {
     // Eşzamanlı çağrıların dinleyici çakışmasını önlemek için istekleri sıraya al
     const run = this.pendingOp.then(() =>
-      this.evaluatePositionSerial(fen, depth, signal)
+      this.runSearchSerial({
+        positionCommand: `position fen ${fen}`,
+        fen,
+        turn: getTurn(fen),
+        search: { mode: 'depth', depth },
+        signal,
+      })
     );
     this.pendingOp = run.then(
       () => undefined,
@@ -365,32 +690,78 @@ export class StockfishClient {
     return run;
   }
 
-  private async evaluatePositionSerial(
-    fen: string,
-    depth: number,
-    signal?: AbortSignal
-  ): Promise<PositionEval> {
+  /**
+   * Tam hamle geçmişi (`position startpos moves ...` veya `position fen ... moves ...`)
+   * ve esnek arama kısıtıyla (`depth`, `movetime`, `clock`) değerlendirme yapar.
+   * Üçlü konum tekrarının motor tarafından eksiksiz görülmesini sağlar.
+   */
+  evaluateWithHistory(
+    options: EvaluateWithHistoryOptions
+  ): Promise<ExtendedPositionEval> {
+    const run = this.pendingOp.then(() => {
+      const { fen, turn } = deriveFenAndTurn(
+        options.startFen,
+        options.uciMoves,
+        options.currentFen
+      );
+      const positionCommand = buildPositionCommand(
+        options.startFen,
+        options.uciMoves
+      );
+      return this.runSearchSerial({
+        positionCommand,
+        fen,
+        turn,
+        search: options.search,
+        signal: options.signal,
+        onInfo: options.onInfo,
+      });
+    });
+    this.pendingOp = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async runSearchSerial(params: {
+    positionCommand: string;
+    fen: string;
+    turn: PieceColor;
+    search: SearchSpec;
+    signal?: AbortSignal;
+    onInfo?: (info: SearchInfoUpdate) => void;
+  }): Promise<ExtendedPositionEval> {
+    this.stopPonder();
+
     if (!this.worker || !this.isReady) {
-      await this.init(this.currentMultiPv, signal);
+      await this.init(this.currentMultiPv, params.signal);
     }
-    if (signal?.aborted) {
+    if (params.signal?.aborted) {
       throw new DOMException('Analiz iptal edildi', 'AbortError');
     }
 
-    // Önceki iptal edilen aramadan kalan gecikmiş info/bestmove satırlarını temizle
+    // Önceki iptal edilen aramadan veya durdurulan ponder'dan kalan gecikmiş satırları temizle
     if (this.needsSync) {
-      await this.waitForToken('isready', 'readyok', 10_000, signal);
+      await this.waitForToken('isready', 'readyok', 10_000, params.signal);
       this.needsSync = false;
     }
 
-    const turn = getTurn(fen);
+    const { positionCommand, fen, turn, search, signal, onInfo } = params;
+    const goCommand = buildGoCommand(search, false);
 
-    return new Promise<PositionEval>((resolve, reject) => {
+    return new Promise<ExtendedPositionEval>((resolve, reject) => {
       const linesByDepth = new Map<number, Map<number, PvLine>>();
       let terminalScore: EvalScore | null = null;
+      let lastNps: number | undefined;
       let settled = false;
+      let maxTimeTimer: ReturnType<typeof setTimeout> | null = null;
 
       const cleanup = () => {
+        if (maxTimeTimer !== null) {
+          clearTimeout(maxTimeTimer);
+          maxTimeTimer = null;
+        }
         this.listeners.delete(onLine);
         this.errorListeners.delete(onWorkerError);
         signal?.removeEventListener('abort', onAbort);
@@ -421,6 +792,9 @@ export class StockfishClient {
 
         const info = parseInfoLine(line, turn);
         if (info) {
+          if (info.nps !== undefined) {
+            lastNps = info.nps;
+          }
           if (info.pv.length === 0) {
             terminalScore = info.score;
             return;
@@ -437,14 +811,21 @@ export class StockfishClient {
             bestMoveUci: info.pv[0],
             pv: info.pv,
           });
+          onInfo?.({
+            depth: info.depth,
+            multipv: info.multipv,
+            score: info.score,
+            pv: info.pv,
+            ...(info.nps !== undefined ? { nps: info.nps } : {}),
+          });
           return;
         }
 
-        if (line.startsWith('bestmove ')) {
+        const bestParsed = parseBestMoveLine(line);
+        if (bestParsed) {
           settled = true;
           cleanup();
-          const bestToken = line.split(/\s+/)[1] ?? '';
-          const bestMoveUci = bestToken === '(none)' ? '' : bestToken;
+          const { bestMoveUci, ponderMoveUci } = bestParsed;
 
           const { lines: consistentLines, primaryLine } = selectConsistentPvLines(
             linesByDepth,
@@ -453,8 +834,10 @@ export class StockfishClient {
 
           const score: EvalScore =
             primaryLine?.score ?? terminalScore ?? { type: 'cp', value: 0 };
+          const fallbackDepth = search.mode === 'depth' ? search.depth : 0;
           const resolvedDepth =
-            primaryLine?.depth ?? (terminalScore || !bestMoveUci ? 0 : depth);
+            primaryLine?.depth ??
+            (terminalScore || !bestMoveUci ? 0 : fallbackDepth);
 
           resolve({
             fen,
@@ -463,6 +846,8 @@ export class StockfishClient {
             bestMoveUci: bestMoveUci || primaryLine?.bestMoveUci || '',
             score,
             winPercentWhite: scoreToWinPercentWhite(score),
+            ...(ponderMoveUci ? { ponderMoveUci } : {}),
+            ...(lastNps !== undefined ? { nps: lastNps } : {}),
           });
         }
       };
@@ -470,15 +855,401 @@ export class StockfishClient {
       signal?.addEventListener('abort', onAbort, { once: true });
       this.listeners.add(onLine);
       this.errorListeners.add(onWorkerError);
-      this.send(`position fen ${fen}`);
-      this.send(`go depth ${depth}`);
+
+      if (search.mode === 'clock' && search.maxMovetimeMs && search.maxMovetimeMs > 0) {
+        maxTimeTimer = setTimeout(() => {
+          if (settled) return;
+          try {
+            this.send('stop');
+          } catch {
+            // yoksay
+          }
+        }, Math.max(120, Math.round(search.maxMovetimeMs)));
+      }
+
+      this.send(positionCommand);
+      this.send(goCommand);
     });
   }
 
+  /**
+   * Aktif ponder hedefini döndürür (oyuncunun oynadığı hamlenin tahminle eşleşip eşleşmediğini kontrol etmek için).
+   */
+  getPonderTarget(): {
+    startFen: string;
+    uciMoves: readonly string[];
+    ponderMoveUci: string;
+  } | null {
+    if (!this.activePonder) return null;
+    return {
+      startFen: this.activePonder.startFen,
+      uciMoves: this.activePonder.uciMoves,
+      ponderMoveUci: this.activePonder.ponderMoveUci,
+    };
+  }
+
+  /**
+   * Rakip düşünürken beklenen hamle üzerinden arka plan ponder araması başlatır.
+   * Sekme gizliyse (`document.hidden === true`) pil/CPU koruması için başlamaz.
+   */
+  startPonder(options: PonderStartOptions): Promise<boolean> {
+    const run = this.pendingOp.then(() => this.startPonderSerial(options));
+    this.pendingOp = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async startPonderSerial(
+    options: PonderStartOptions
+  ): Promise<boolean> {
+    this.stopPonder();
+
+    if (
+      !this.worker ||
+      !this.isReady ||
+      !this.currentPonder ||
+      !options.ponderMoveUci
+    ) {
+      return false;
+    }
+
+    if (typeof document !== 'undefined' && document.hidden) {
+      return false;
+    }
+
+    if (this.needsSync) {
+      try {
+        await this.waitForToken('isready', 'readyok', 5_000);
+        this.needsSync = false;
+      } catch {
+        return false;
+      }
+    }
+
+    if (
+      !this.worker ||
+      !this.isReady ||
+      (typeof document !== 'undefined' && document.hidden)
+    ) {
+      return false;
+    }
+
+    const ponderMoves = [...options.uciMoves.filter(Boolean), options.ponderMoveUci];
+    const { fen, turn } = deriveFenAndTurn(
+      options.startFen,
+      ponderMoves,
+      options.currentFenAfterPonder
+    );
+
+    const linesByDepth = new Map<number, Map<number, PvLine>>();
+
+    const state: ActivePonderState = {
+      startFen: options.startFen,
+      uciMoves: ponderMoves,
+      ponderMoveUci: options.ponderMoveUci,
+      fen,
+      turn,
+      sentWithSearch: Boolean(options.search),
+      linesByDepth,
+      terminalScore: null,
+      lastNps: undefined,
+      maxDepthSeen: 0,
+      onInfo: options.onInfo,
+      completedEval: null,
+      listener: () => {},
+    };
+
+    state.listener = (line: string) => {
+      if (this.activePonder !== state) return;
+
+      const info = parseInfoLine(line, turn);
+      if (info) {
+        if (info.nps !== undefined) {
+          state.lastNps = info.nps;
+        }
+        if (info.pv.length === 0) {
+          state.terminalScore = info.score;
+          return;
+        }
+        if (info.depth > state.maxDepthSeen) {
+          state.maxDepthSeen = info.depth;
+        }
+        let byMultiPv = state.linesByDepth.get(info.depth);
+        if (!byMultiPv) {
+          byMultiPv = new Map<number, PvLine>();
+          state.linesByDepth.set(info.depth, byMultiPv);
+        }
+        byMultiPv.set(info.multipv, {
+          multipv: info.multipv,
+          depth: info.depth,
+          score: info.score,
+          bestMoveUci: info.pv[0],
+          pv: info.pv,
+        });
+        state.onInfo?.({
+          depth: info.depth,
+          multipv: info.multipv,
+          score: info.score,
+          pv: info.pv,
+          ...(info.nps !== undefined ? { nps: info.nps } : {}),
+        });
+        return;
+      }
+
+      const bestParsed = parseBestMoveLine(line);
+      if (bestParsed) {
+        this.listeners.delete(state.listener);
+        const { lines: consistentLines, primaryLine } = selectConsistentPvLines(
+          state.linesByDepth,
+          bestParsed.bestMoveUci
+        );
+        const score: EvalScore =
+          primaryLine?.score ?? state.terminalScore ?? { type: 'cp', value: 0 };
+        state.completedEval = {
+          fen: state.fen,
+          depth: primaryLine?.depth ?? 0,
+          lines: consistentLines,
+          bestMoveUci: bestParsed.bestMoveUci || primaryLine?.bestMoveUci || '',
+          score,
+          winPercentWhite: scoreToWinPercentWhite(score),
+          ...(bestParsed.ponderMoveUci
+            ? { ponderMoveUci: bestParsed.ponderMoveUci }
+            : {}),
+          ...(state.lastNps !== undefined ? { nps: state.lastNps } : {}),
+        };
+      }
+    };
+
+    this.activePonder = state;
+    this.listeners.add(state.listener);
+    this.bindVisibilityListener();
+
+    this.send(buildPositionCommand(options.startFen, ponderMoves));
+    this.send(
+      options.search ? buildGoCommand(options.search, true) : 'go ponder'
+    );
+    return true;
+  }
+
+  /**
+   * Oyuncu tahmin edilen ponder hamlesini oynadıysa arka plan aramasını canlı aramaya çevirir (`ponderhit`).
+   * Aktif ponder yoksa `null` döner ve çağıran taraf normal `evaluateWithHistory` çalıştırır.
+   */
+  ponderHit(
+    search: SearchSpec,
+    signal?: AbortSignal,
+    onInfo?: (info: SearchInfoUpdate) => void
+  ): Promise<ExtendedPositionEval | null> {
+    const run = this.pendingOp.then(() =>
+      this.ponderHitSerial(search, signal, onInfo)
+    );
+    this.pendingOp = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async ponderHitSerial(
+    search: SearchSpec,
+    signal?: AbortSignal,
+    onInfo?: (info: SearchInfoUpdate) => void
+  ): Promise<ExtendedPositionEval | null> {
+    const ponder = this.activePonder;
+    if (!ponder || !this.worker || !this.isReady) {
+      return null;
+    }
+
+    if (signal?.aborted) {
+      this.stopPonder();
+      throw new DOMException('Analiz iptal edildi', 'AbortError');
+    }
+
+    // Ponder sırasında arama zaten sonuçlandıysa hemen dön
+    if (ponder.completedEval) {
+      this.listeners.delete(ponder.listener);
+      this.activePonder = null;
+      return ponder.completedEval;
+    }
+
+    this.listeners.delete(ponder.listener);
+    this.activePonder = null;
+
+    return new Promise<ExtendedPositionEval>((resolve, reject) => {
+      const { linesByDepth, turn, fen } = ponder;
+      let terminalScore = ponder.terminalScore;
+      let lastNps = ponder.lastNps;
+      let settled = false;
+      let stopSent = false;
+      let stopTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const sendStopOnce = () => {
+        if (stopSent || settled) return;
+        stopSent = true;
+        try {
+          this.send('stop');
+        } catch {
+          // yoksay
+        }
+      };
+
+      const cleanup = () => {
+        if (stopTimer !== null) {
+          clearTimeout(stopTimer);
+          stopTimer = null;
+        }
+        this.listeners.delete(onLine);
+        this.errorListeners.delete(onWorkerError);
+        signal?.removeEventListener('abort', onAbort);
+      };
+
+      const onWorkerError = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        this.needsSync = true;
+        sendStopOnce();
+        reject(new DOMException('Analiz iptal edildi', 'AbortError'));
+      };
+
+      const onLine = (line: string) => {
+        if (settled) return;
+
+        const info = parseInfoLine(line, turn);
+        if (info) {
+          if (info.nps !== undefined) {
+            lastNps = info.nps;
+          }
+          if (info.pv.length === 0) {
+            terminalScore = info.score;
+            return;
+          }
+          let byMultiPv = linesByDepth.get(info.depth);
+          if (!byMultiPv) {
+            byMultiPv = new Map<number, PvLine>();
+            linesByDepth.set(info.depth, byMultiPv);
+          }
+          byMultiPv.set(info.multipv, {
+            multipv: info.multipv,
+            depth: info.depth,
+            score: info.score,
+            bestMoveUci: info.pv[0],
+            pv: info.pv,
+          });
+          onInfo?.({
+            depth: info.depth,
+            multipv: info.multipv,
+            score: info.score,
+            pv: info.pv,
+            ...(info.nps !== undefined ? { nps: info.nps } : {}),
+          });
+          if (search.mode === 'depth' && info.depth >= search.depth) {
+            sendStopOnce();
+          }
+          return;
+        }
+
+        const bestParsed = parseBestMoveLine(line);
+        if (bestParsed) {
+          settled = true;
+          cleanup();
+          const { lines: consistentLines, primaryLine } = selectConsistentPvLines(
+            linesByDepth,
+            bestParsed.bestMoveUci
+          );
+          const score: EvalScore =
+            primaryLine?.score ?? terminalScore ?? { type: 'cp', value: 0 };
+          resolve({
+            fen,
+            depth: primaryLine?.depth ?? ponder.maxDepthSeen,
+            lines: consistentLines,
+            bestMoveUci: bestParsed.bestMoveUci || primaryLine?.bestMoveUci || '',
+            score,
+            winPercentWhite: scoreToWinPercentWhite(score),
+            ...(bestParsed.ponderMoveUci
+              ? { ponderMoveUci: bestParsed.ponderMoveUci }
+              : {}),
+            ...(lastNps !== undefined ? { nps: lastNps } : {}),
+          });
+        }
+      };
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.listeners.add(onLine);
+      this.errorListeners.add(onWorkerError);
+
+      this.send('ponderhit');
+
+      if (search.mode === 'depth') {
+        if (ponder.maxDepthSeen >= search.depth) {
+          sendStopOnce();
+        }
+      } else if (search.mode === 'movetime') {
+        stopTimer = setTimeout(
+          sendStopOnce,
+          Math.max(120, Math.round(search.movetimeMs))
+        );
+      } else if (search.mode === 'clock') {
+        if (ponder.sentWithSearch) {
+          if (search.maxMovetimeMs && search.maxMovetimeMs > 0) {
+            stopTimer = setTimeout(
+              sendStopOnce,
+              Math.max(150, Math.round(search.maxMovetimeMs))
+            );
+          }
+        } else {
+          const myTime = turn === 'w' ? search.wtimeMs : search.btimeMs;
+          const myInc = turn === 'w' ? search.wincMs : search.bincMs;
+          const budget = Math.max(
+            120,
+            Math.min(
+              search.maxMovetimeMs ?? 2400,
+              Math.round(myTime / 28 + myInc * 0.7)
+            )
+          );
+          stopTimer = setTimeout(sendStopOnce, budget);
+        }
+      }
+    });
+  }
+
+  /**
+   * Arka plan ponder aramasını güvenli biçimde durdurur.
+   */
+  stopPonder(): void {
+    const ponder = this.activePonder;
+    if (!ponder) return;
+    this.activePonder = null;
+    this.listeners.delete(ponder.listener);
+    if (!ponder.completedEval && this.worker) {
+      this.needsSync = true;
+      try {
+        this.send('stop');
+      } catch {
+        // Worker kapanmış olabilir
+      }
+    }
+  }
+
   terminate(): void {
+    this.stopPonder();
+    this.unbindVisibilityListener();
     this.listeners.clear();
     this.errorListeners.clear();
     this.needsSync = false;
+    this.currentHashMb = null;
+    this.currentThreads = 1;
+    this.currentPonder = false;
+    this.currentMoveOverheadMs = null;
     if (this.worker) {
       try {
         this.worker.postMessage('quit');

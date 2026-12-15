@@ -31,7 +31,13 @@ import {
   runGameReview,
 } from '../engine/gameReview';
 import { BADGE_META } from '../engine/badges';
-import { BotEngineController, type BotElo } from '../engine/botPlayer';
+import {
+  BotEngineController,
+  type BotElo,
+  type EvilMittensMoveResult,
+  type EvilMittensTelemetryUpdate,
+} from '../engine/botPlayer';
+import type { EvilMittensPlayStyle } from '../engine/evilMittensBrain';
 import { detectOpening, type OpeningInfo } from '../engine/openingBook';
 import { StockfishClient } from '../engine/stockfishClient';
 import {
@@ -47,6 +53,7 @@ import {
 } from '../extensions/coach';
 import { playGameEndSound, playMoveFeedback } from '../audio/chessSounds';
 import type { BoardArrow, SquareBadgeOverlay } from '../components/ChessBoard';
+import type { BotOpponentType } from '../components/SidePanel';
 
 export interface PendingPromotion {
   from: Square;
@@ -55,8 +62,10 @@ export interface PendingPromotion {
 }
 
 export interface BotGameConfig {
+  opponentType?: BotOpponentType;
   elo: BotElo;
   playerColor: PieceColor;
+  evilMittensStyle?: EvilMittensPlayStyle;
 }
 
 export interface UseChessGameOptions {
@@ -64,10 +73,17 @@ export interface UseChessGameOptions {
   initialResignedBy?: PieceColor | null;
   initialStartFen?: string;
   botConfig?: BotGameConfig | null;
+  clocks?: { w: number; b: number } | null;
+  incrementMs?: number;
   pauseBotReply?: boolean;
   autoQueenPromotion?: boolean;
   onMoveCommitted?: (moverColor: PieceColor) => void;
   onPlayerMoveCommitted?: (move: RecordedMove) => void;
+  onBotMoveResult?: (
+    result: EvilMittensMoveResult,
+    move: RecordedMove
+  ) => void;
+  onEvilMittensTelemetry?: (update: EvilMittensTelemetryUpdate) => void;
   onStateChange?: (state: {
     moves: RecordedMove[];
     resignedBy: PieceColor | null;
@@ -120,14 +136,25 @@ export function useChessGame(
   const botAbortRef = useRef<AbortController | null>(null);
   const hintAbortRef = useRef<AbortController | null>(null);
   const botControllerRef = useRef<BotEngineController | null>(null);
+  const prevBotOpponentRef = useRef<BotOpponentType | null>(null);
+  const evilMittensPrevEvalCpRef = useRef<number | null>(null);
+  const evilMittensStreakRef = useRef<number>(0);
   const reviewDepthRef = useRef<SingleReviewDepth>(reviewDepth);
   reviewDepthRef.current = reviewDepth;
+  const clocksRef = useRef(options?.clocks ?? null);
+  clocksRef.current = options?.clocks ?? null;
+  const incrementMsRef = useRef(options?.incrementMs ?? 0);
+  incrementMsRef.current = options?.incrementMs ?? 0;
   const onStateChangeRef = useRef(options?.onStateChange);
   onStateChangeRef.current = options?.onStateChange;
   const onMoveCommittedRef = useRef(options?.onMoveCommitted);
   onMoveCommittedRef.current = options?.onMoveCommitted;
   const onPlayerMoveCommittedRef = useRef(options?.onPlayerMoveCommitted);
   onPlayerMoveCommittedRef.current = options?.onPlayerMoveCommitted;
+  const onBotMoveResultRef = useRef(options?.onBotMoveResult);
+  onBotMoveResultRef.current = options?.onBotMoveResult;
+  const onEvilMittensTelemetryRef = useRef(options?.onEvilMittensTelemetry);
+  onEvilMittensTelemetryRef.current = options?.onEvilMittensTelemetry;
 
   const controllableSides = useMemo<PieceColor[]>(() => {
     if (botConfig && transport.mode === 'local') {
@@ -531,6 +558,8 @@ export function useChessGame(
 
     botAbortRef.current?.abort();
     botAbortRef.current = null;
+    evilMittensPrevEvalCpRef.current = null;
+    evilMittensStreakRef.current = 0;
     setBotThinking(false);
     setPendingPromotion(null);
     setHintArrow(null);
@@ -561,6 +590,8 @@ export function useChessGame(
 
     botAbortRef.current?.abort();
     botAbortRef.current = null;
+    evilMittensPrevEvalCpRef.current = null;
+    evilMittensStreakRef.current = 0;
     setBotThinking(false);
     setPendingPromotion(null);
     setHintArrow(null);
@@ -591,6 +622,8 @@ export function useChessGame(
       botAbortRef.current = null;
       hintAbortRef.current?.abort();
       hintAbortRef.current = null;
+      evilMittensPrevEvalCpRef.current = null;
+      evilMittensStreakRef.current = 0;
       setBotThinking(false);
       setHintArrow(null);
       setHintLoading(false);
@@ -656,16 +689,26 @@ export function useChessGame(
     }
   }, [hintLoading, isReviewMode, transport.mode]);
 
-  // Bot dışı moda geçildiğinde bot motorunu mutlaka tam güce sıfırla ve kapat
+  // Bot dışı moda veya Evil Mittens'tan başka rakibe geçildiğinde motoru kapatıp belleği iade et
   useEffect(() => {
-    if (botConfig && transport.mode === 'local') return;
-    botAbortRef.current?.abort();
-    botAbortRef.current = null;
-    setBotThinking(false);
-    void botControllerRef.current?.resetAndTerminate();
+    const nextOpponent: BotOpponentType | null =
+      botConfig && transport.mode === 'local'
+        ? (botConfig.opponentType ?? 'bot')
+        : null;
+    const prevOpponent = prevBotOpponentRef.current;
+    prevBotOpponentRef.current = nextOpponent;
+
+    if (!nextOpponent || (prevOpponent === 'evil_mittens' && nextOpponent !== 'evil_mittens')) {
+      botAbortRef.current?.abort();
+      botAbortRef.current = null;
+      evilMittensPrevEvalCpRef.current = null;
+      evilMittensStreakRef.current = 0;
+      setBotThinking(false);
+      void botControllerRef.current?.resetAndTerminate();
+    }
   }, [botConfig, transport.mode]);
 
-  // Bot modunda sıra bota geçtiğinde ELO profiline göre hamle üret
+  // Bot modunda sıra bota geçtiğinde ELO profiline veya Evil Mittens beynine göre hamle üret
   useEffect(() => {
     if (
       !botConfig ||
@@ -689,42 +732,81 @@ export function useChessGame(
 
     const fenAtRequest = currentFen;
     const nextPly = moves.length + 1;
+    const isEvilMittens = botConfig.opponentType === 'evil_mittens';
 
-    botControllerRef.current
-      .selectMove(fenAtRequest, nextPly, botConfig.elo, controller.signal)
-      .then((attempt) => {
-        if (controller.signal.aborted || !attempt) return;
-        const state = latestStateRef.current;
-        if (
-          state.gameResult.status !== 'playing' ||
-          state.currentFen !== fenAtRequest
-        ) {
-          return;
-        }
+    const commitBotAttempt = (
+      attempt: MoveAttempt,
+      evilResult?: EvilMittensMoveResult
+    ) => {
+      if (controller.signal.aborted) return;
+      const state = latestStateRef.current;
+      if (
+        state.gameResult.status !== 'playing' ||
+        state.currentFen !== fenAtRequest
+      ) {
+        return;
+      }
 
-        const recorded = applyMove(
-          state.currentFen,
-          attempt,
-          state.moves.length + 1
-        );
-        if (!recorded) return;
+      const recorded = applyMove(
+        state.currentFen,
+        attempt,
+        state.moves.length + 1
+      );
+      if (!recorded) return;
 
-        const nextHistory = [...state.historyFens, recorded.fenAfter];
-        const nextResult = evaluateGameResult(
-          recorded.fenAfter,
-          state.resignedBy,
-          nextHistory,
-          state.overrideEnd
-        );
+      const nextHistory = [...state.historyFens, recorded.fenAfter];
+      const nextResult = evaluateGameResult(
+        recorded.fenAfter,
+        state.resignedBy,
+        nextHistory,
+        state.overrideEnd
+      );
 
-        const wasAtLatest = state.viewPly === state.moves.length;
-        setMoves((prev) => [...prev, recorded]);
-        if (wasAtLatest) {
-          setViewPly(state.moves.length + 1);
-        }
-        onMoveCommittedRef.current?.(recorded.color);
-        playMoveFeedback(recorded, nextResult);
-      })
+      const wasAtLatest = state.viewPly === state.moves.length;
+      setMoves((prev) => [...prev, recorded]);
+      if (wasAtLatest) {
+        setViewPly(state.moves.length + 1);
+      }
+      onMoveCommittedRef.current?.(recorded.color);
+      playMoveFeedback(recorded, nextResult);
+      if (evilResult) {
+        onBotMoveResultRef.current?.(evilResult, recorded);
+      }
+    };
+
+    const requestPromise = isEvilMittens
+      ? botControllerRef.current
+          .selectEvilMittensMove({
+            startFen: latestStateRef.current.startFen,
+            fen: fenAtRequest,
+            uciMoves: latestStateRef.current.moves.map((m) => m.uci),
+            historyFens: latestStateRef.current.historyFens,
+            nextPly,
+            botColor: botConfig.playerColor === 'w' ? 'b' : 'w',
+            playStyle: botConfig.evilMittensStyle ?? 'cat_and_mouse',
+            clocks: clocksRef.current,
+            incrementMs: incrementMsRef.current,
+            prevBotEvalCp: evilMittensPrevEvalCpRef.current,
+            catAndMouseStreak: evilMittensStreakRef.current,
+            signal: controller.signal,
+            onTelemetry: (update) => {
+              onEvilMittensTelemetryRef.current?.(update);
+            },
+          })
+          .then((result) => {
+            if (controller.signal.aborted || !result) return;
+            evilMittensPrevEvalCpRef.current = result.botEvalCp;
+            evilMittensStreakRef.current = result.catAndMouseStreak;
+            commitBotAttempt(result.attempt, result);
+          })
+      : botControllerRef.current
+          .selectMove(fenAtRequest, nextPly, botConfig.elo, controller.signal)
+          .then((attempt) => {
+            if (controller.signal.aborted || !attempt) return;
+            commitBotAttempt(attempt);
+          });
+
+    requestPromise
       .catch((err) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         void botControllerRef.current?.resetAndTerminate();

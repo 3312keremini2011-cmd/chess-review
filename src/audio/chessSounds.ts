@@ -651,3 +651,118 @@ export function playHorrorFailureStinger(): void {
   }
   speakCreepyPhrase('YOU ARE FAILURE', 0.08, 0.55);
 }
+
+/* ============================================================
+   EVIL MITTENS (1 ELO) WEB AUDIO KEDİ SES EFEKTLERİ
+   ============================================================ */
+
+/**
+ * Harici ses dosyası gerektirmeyen kısa sentetik kedi miyavlaması.
+ * - 'cute': Oyun başında masum görünümlü tatlı tını
+ * - 'eerie': Büyük hata (blunder) veya mat anlarında tekinsiz/alaycı tını
+ */
+export function playEvilMittensMeow(variant: 'cute' | 'eerie' = 'cute'): void {
+  if (!soundEnabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const t = ctx.currentTime;
+  const isEerie = variant === 'eerie';
+  const duration = isEerie ? 0.36 : 0.25;
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.0001, t);
+  master.gain.linearRampToValueAtTime(isEerie ? 0.17 : 0.14, t + 0.035);
+  master.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  master.connect(ctx.destination);
+
+  // Formant bandpass filtresi (kedi sesi tınısı için)
+  const formant = ctx.createBiquadFilter();
+  formant.type = 'bandpass';
+  formant.frequency.setValueAtTime(isEerie ? 980 : 1380, t);
+  formant.frequency.exponentialRampToValueAtTime(
+    isEerie ? 1320 : 1820,
+    t + duration * 0.38
+  );
+  formant.frequency.exponentialRampToValueAtTime(
+    isEerie ? 640 : 1020,
+    t + duration
+  );
+  formant.Q.setValueAtTime(isEerie ? 3.4 : 2.8, t);
+  formant.connect(master);
+
+  const primary = ctx.createOscillator();
+  primary.type = isEerie ? 'sawtooth' : 'triangle';
+  primary.frequency.setValueAtTime(isEerie ? 490 : 620, t);
+  primary.frequency.exponentialRampToValueAtTime(
+    isEerie ? 670 : 920,
+    t + duration * 0.36
+  );
+  primary.frequency.exponentialRampToValueAtTime(
+    isEerie ? 310 : 510,
+    t + duration
+  );
+  primary.connect(formant);
+  primary.start(t);
+  primary.stop(t + duration + 0.02);
+
+  if (isEerie) {
+    const detuned = ctx.createOscillator();
+    detuned.type = 'triangle';
+    detuned.frequency.setValueAtTime(248, t);
+    detuned.frequency.exponentialRampToValueAtTime(325, t + duration * 0.36);
+    detuned.frequency.exponentialRampToValueAtTime(148, t + duration);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.45, t);
+    detuned.connect(subGain);
+    subGain.connect(formant);
+    detuned.start(t);
+    detuned.stop(t + duration + 0.02);
+  }
+}
+
+/**
+ * Kedi-Fare fazına ilk girildiğinde çalan çok hafif, düşük frekanslı mırlama efekti.
+ */
+export function playEvilMittensPurr(): void {
+  if (!soundEnabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const t = ctx.currentTime;
+  const duration = 0.44;
+
+  const carrier = ctx.createOscillator();
+  carrier.type = 'triangle';
+  carrier.frequency.setValueAtTime(64, t);
+  carrier.frequency.linearRampToValueAtTime(56, t + duration);
+
+  const lfo = ctx.createOscillator();
+  lfo.type = 'sine';
+  lfo.frequency.setValueAtTime(26, t);
+
+  const lfoDepth = ctx.createGain();
+  lfoDepth.gain.setValueAtTime(0.055, t);
+
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.linearRampToValueAtTime(0.085, t + 0.06);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(220, t);
+
+  lfo.connect(lfoDepth);
+  lfoDepth.connect(amp.gain);
+
+  carrier.connect(lp);
+  lp.connect(amp);
+  amp.connect(ctx.destination);
+
+  carrier.start(t);
+  lfo.start(t);
+  carrier.stop(t + duration + 0.02);
+  lfo.stop(t + duration + 0.02);
+}

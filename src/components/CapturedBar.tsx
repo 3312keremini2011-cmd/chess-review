@@ -1,9 +1,11 @@
 import type { PieceColor, PieceType } from '../types/chess';
 import type { CoachMood } from '../extensions/coach';
+import type { EvilMittensMood } from '../engine/evilMittensTaunts';
 import { formatClockMs } from '../core/eloRating';
 import { PieceIcon } from './PieceIcon';
 import { SideSwatchIcon } from './Icons';
 import { GothamCoachAvatar } from './GothamCoachAvatar';
+import { EvilMittensAvatar } from './EvilMittensAvatar';
 
 interface CapturedBarProps {
   label: string;
@@ -16,6 +18,7 @@ interface CapturedBarProps {
   eloDelta?: number | null;
   clockMs?: number | null;
   coachMood?: CoachMood | null;
+  evilMittensMood?: EvilMittensMood | null;
 }
 
 export function CapturedBar({
@@ -29,6 +32,7 @@ export function CapturedBar({
   eloDelta,
   clockMs,
   coachMood,
+  evilMittensMood,
 }: CapturedBarProps) {
   const capturedColor: PieceColor = color === 'w' ? 'b' : 'w';
   const showClock = typeof clockMs === 'number' && Number.isFinite(clockMs);
@@ -38,12 +42,21 @@ export function CapturedBar({
     <div className={`player-strip${isTurn ? ' is-turn' : ''}`}>
       <div className="player-identity">
         <span
-          className={`player-avatar-tile${coachMood ? ' is-coach-tile' : ''}`}
+          className={`player-avatar-tile${
+            coachMood
+              ? ' is-coach-tile'
+              : evilMittensMood
+                ? ' is-evil-mittens-tile'
+                : ''
+          }`}
           data-coach-mini-avatar={coachMood ? 'true' : undefined}
+          data-evil-mittens-mini-avatar={evilMittensMood ? 'true' : undefined}
           aria-hidden="true"
         >
           {coachMood ? (
             <GothamCoachAvatar mood={coachMood} size={28} />
+          ) : evilMittensMood ? (
+            <EvilMittensAvatar mood={evilMittensMood} size={28} />
           ) : (
             <SideSwatchIcon color={color} size={15} />
           )}

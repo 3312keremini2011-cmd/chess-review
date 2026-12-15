@@ -27,6 +27,8 @@ import {
   type TransportConnectionStatus,
 } from '../extensions/transport';
 import type { CoachFeedback } from '../extensions/coach';
+import type { EvilMittensMood } from '../engine/evilMittensTaunts';
+import type { EvilMittensPlayStyle } from '../engine/evilMittensBrain';
 import { MoveList } from './MoveList';
 import {
   EvalAdvantageGraph,
@@ -34,6 +36,7 @@ import {
   ReviewSummary,
 } from './ReviewSummary';
 import { CoachCard, type BlunderPromptActions } from './CoachCard';
+import { EvilMittensCard } from './EvilMittensCard';
 import { GothamCoachAvatar } from './GothamCoachAvatar';
 import {
   BookIcon,
@@ -52,7 +55,7 @@ import {
   UndoIcon,
 } from './Icons';
 
-export type BotOpponentType = 'bot' | 'coach';
+export type BotOpponentType = 'bot' | 'coach' | 'evil_mittens';
 
 export interface OnlineRoomInfo {
   roomCode: string;
@@ -70,6 +73,16 @@ export interface BotPanelInfo {
   sideChoice: BotSideChoice;
   playerColor: PieceColor;
   thinking: boolean;
+  evilMittensStyle?: EvilMittensPlayStyle;
+}
+
+export interface EvilMittensPanelInfo {
+  mood: EvilMittensMood;
+  tauntText: string;
+  playStyle: EvilMittensPlayStyle;
+  telemetryBadge: string;
+  searchDepth?: number | null;
+  initializing?: boolean;
 }
 
 export interface PunishmentPanelInfo {
@@ -88,6 +101,7 @@ interface SidePanelProps {
   envWarning: string | null;
   onlineRoom: OnlineRoomInfo | null;
   botInfo: BotPanelInfo | null;
+  evilMittensInfo?: EvilMittensPanelInfo | null;
   timeControlId: TimeControlId;
   onlineRated: boolean;
   gameMetadata: GameMetadata | null;
@@ -124,6 +138,7 @@ interface SidePanelProps {
   onSelectLocalMode: () => void;
   onSelectBotMode: () => void;
   onChangeBotOpponentType: (type: BotOpponentType) => void;
+  onChangeEvilMittensStyle?: (style: EvilMittensPlayStyle) => void;
   onChangeBotElo: (elo: BotElo) => void;
   onChangeBotSide: (side: BotSideChoice) => void;
   onCreateRoom: () => void;
@@ -192,6 +207,7 @@ export function SidePanel({
   envWarning,
   onlineRoom,
   botInfo,
+  evilMittensInfo,
   timeControlId,
   onlineRated,
   gameMetadata,
@@ -226,6 +242,7 @@ export function SidePanel({
   onSelectLocalMode,
   onSelectBotMode,
   onChangeBotOpponentType,
+  onChangeEvilMittensStyle,
   onChangeBotElo,
   onChangeBotSide,
   onCreateRoom,
@@ -381,11 +398,22 @@ export function SidePanel({
     reviewProgress.status === 'analyzing';
   const isPlayingCoach =
     !isReviewMode && gameMode === 'bot' && botInfo?.opponentType === 'coach';
+  const isPlayingEvilMittens =
+    !isReviewMode &&
+    gameMode === 'bot' &&
+    botInfo?.opponentType === 'evil_mittens';
 
   const statusText = (() => {
     if (blunderPrompt) return 'Blunder tespit edildi — kararını ver!';
     if (isFinished) return gameResult.message;
     if (gameMode === 'bot' && botInfo) {
+      if (botInfo.opponentType === 'evil_mittens') {
+        if (botInfo.thinking || turn !== botInfo.playerColor) {
+          return 'Evil Mittens düşünüyor (1 ELO)...';
+        }
+        const colorLabel = botInfo.playerColor === 'w' ? 'Beyaz' : 'Siyah';
+        return `Sıra sende (${colorLabel})`;
+      }
       const oppName =
         botInfo.opponentType === 'coach' ? 'Koç Levy' : 'Bot';
       if (botInfo.thinking || turn !== botInfo.playerColor) {
@@ -494,9 +522,11 @@ export function SidePanel({
             ? 'Online · ELO'
             : 'Online'
           : gameMode === 'bot' && botInfo
-            ? botInfo.opponentType === 'coach'
-              ? `Koç Levy · ${botInfo.elo}`
-              : `Bot · ${botInfo.elo}`
+            ? botInfo.opponentType === 'evil_mittens'
+              ? 'Evil Mittens · 1'
+              : botInfo.opponentType === 'coach'
+                ? `Koç Levy · ${botInfo.elo}`
+                : `Bot · ${botInfo.elo}`
             : 'Yerel Oyun';
 
   const openingBanner = detectedOpening
@@ -515,7 +545,7 @@ export function SidePanel({
     <aside
       className={`side-panel${isReviewMode ? ' is-review-mode' : ''}${
         isPlayingCoach ? ' is-live-coach' : ''
-      }`}
+      }${isPlayingEvilMittens ? ' is-evil-mittens' : ''}`}
       aria-label="Oyun ve analiz paneli"
     >
       <header className="panel-header">
@@ -523,9 +553,11 @@ export function SidePanel({
           <h2 className="panel-title">
             {isReviewMode
               ? 'Game Review'
-              : isPlayingCoach
-                ? 'Koç Levy Maçı'
-                : 'Oyun Paneli'}
+              : isPlayingEvilMittens
+                ? 'Evil Mittens'
+                : isPlayingCoach
+                  ? 'Koç Levy Maçı'
+                  : 'Oyun Paneli'}
           </h2>
           <div className="panel-header-actions">
             <span
@@ -534,9 +566,11 @@ export function SidePanel({
                   ? ' review'
                   : gameMode === 'online'
                     ? ' online'
-                    : gameMode === 'bot'
-                      ? ' bot'
-                      : ''
+                    : isPlayingEvilMittens
+                      ? ' bot evil-mittens'
+                      : gameMode === 'bot'
+                        ? ' bot'
+                        : ''
               }`}
             >
               {modePillLabel}
@@ -582,6 +616,21 @@ export function SidePanel({
             statusPillText={
               liveCoachEvaluating ? 'Analiz...' : undefined
             }
+          />
+        </div>
+      )}
+
+      {/* EVIL MITTENS (1 ELO): Canlı Boss kartı */}
+      {isPlayingEvilMittens && evilMittensInfo && (
+        <div className="live-evil-mittens-slot">
+          <EvilMittensCard
+            mood={evilMittensInfo.mood}
+            tauntText={evilMittensInfo.tauntText}
+            playStyle={evilMittensInfo.playStyle}
+            thinking={Boolean(botInfo?.thinking)}
+            initializing={evilMittensInfo.initializing}
+            telemetryBadge={evilMittensInfo.telemetryBadge}
+            searchDepth={evilMittensInfo.searchDepth}
           />
         </div>
       )}
@@ -654,7 +703,7 @@ export function SidePanel({
                 <div
                   className="bot-opponent-grid"
                   role="group"
-                  aria-label="Bot veya Koç Levy seçimi"
+                  aria-label="Bot, Koç Levy veya Evil Mittens seçimi"
                 >
                   <button
                     type="button"
@@ -676,28 +725,83 @@ export function SidePanel({
                   >
                     Koç Levy
                   </button>
+                  <button
+                    type="button"
+                    className={`bot-chip bot-chip--evil-mittens${
+                      botInfo.opponentType === 'evil_mittens' ? ' active' : ''
+                    }`}
+                    aria-pressed={botInfo.opponentType === 'evil_mittens'}
+                    onClick={() => onChangeBotOpponentType('evil_mittens')}
+                  >
+                    Evil Mittens
+                  </button>
                 </div>
               </div>
-              <div className="bot-row">
-                <span className="bot-label">ELO</span>
-                <div
-                  className="bot-elo-grid"
-                  role="group"
-                  aria-label="Bot ELO seviyesi"
-                >
-                  {BOT_ELO_LEVELS.map((elo) => (
-                    <button
-                      key={elo}
-                      type="button"
-                      className={`bot-chip${botInfo.elo === elo ? ' active' : ''}`}
-                      aria-pressed={botInfo.elo === elo}
-                      onClick={() => onChangeBotElo(elo)}
+              {botInfo.opponentType !== 'evil_mittens' && (
+                <div className="bot-row">
+                  <span className="bot-label">ELO</span>
+                  <div
+                    className="bot-elo-grid"
+                    role="group"
+                    aria-label="Bot ELO seviyesi"
+                  >
+                    {BOT_ELO_LEVELS.map((elo) => (
+                      <button
+                        key={elo}
+                        type="button"
+                        className={`bot-chip${botInfo.elo === elo ? ' active' : ''}`}
+                        aria-pressed={botInfo.elo === elo}
+                        onClick={() => onChangeBotElo(elo)}
+                      >
+                        {elo}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {botInfo.opponentType === 'evil_mittens' &&
+                moves.length === 0 &&
+                onChangeEvilMittensStyle && (
+                  <div className="bot-row">
+                    <span className="bot-label">Tarz</span>
+                    <div
+                      className="evil-style-grid"
+                      role="group"
+                      aria-label="Evil Mittens oyun tarzı (yalnızca maç başında seçilebilir)"
                     >
-                      {elo}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                      <button
+                        type="button"
+                        className={`bot-chip bot-chip--evil-style${
+                          (botInfo.evilMittensStyle ?? 'cat_and_mouse') ===
+                          'cat_and_mouse'
+                            ? ' active'
+                            : ''
+                        }`}
+                        aria-pressed={
+                          (botInfo.evilMittensStyle ?? 'cat_and_mouse') ===
+                          'cat_and_mouse'
+                        }
+                        onClick={() =>
+                          onChangeEvilMittensStyle('cat_and_mouse')
+                        }
+                      >
+                        Kedi-Fare
+                      </button>
+                      <button
+                        type="button"
+                        className={`bot-chip bot-chip--evil-style${
+                          botInfo.evilMittensStyle === 'ruthless'
+                            ? ' active'
+                            : ''
+                        }`}
+                        aria-pressed={botInfo.evilMittensStyle === 'ruthless'}
+                        onClick={() => onChangeEvilMittensStyle('ruthless')}
+                      >
+                        Acımasız Hızlı Mat
+                      </button>
+                    </div>
+                  </div>
+                )}
               <div className="bot-row">
                 <span className="bot-label">Taraf</span>
                 <div
@@ -723,7 +827,7 @@ export function SidePanel({
             </div>
           )}
 
-          {/* Süre Kontrolü & Puanlı ELO ayarı (Koç Levy canlı modunda kompakt tutalım) */}
+          {/* Süre Kontrolü & Puanlı ELO ayarı (Koç Levy canlı modunda kompakt tutalım; Evil Mittens'ta açık kalır) */}
           {gameMode !== 'online' && !joinFormOpen && !isPlayingCoach && (
             <div className="time-control-strip">
               <div className="tc-row">

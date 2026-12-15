@@ -64,6 +64,7 @@ export function ChessComModal({
   const [parseError, setParseError] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<ChessComProfile | null>(null);
+  const [avatarError, setAvatarError] = useState(false);
   const [stats, setStats] = useState<ChessComStats | null>(null);
   const [archives, setArchives] = useState<ChessComArchiveEntry[]>([]);
   const [selectedArchiveUrl, setSelectedArchiveUrl] = useState('');
@@ -154,6 +155,7 @@ export function ChessComModal({
       if (controller.signal.aborted) return;
 
       setProfile(prof);
+      setAvatarError(false);
       setStats(st);
       setArchives(arch);
       setRecentSearches(saveRecentChessComSearch(prof.username));
@@ -328,11 +330,13 @@ export function ChessComModal({
           <>
             <div className="cc-profile-card">
               <div className="cc-avatar-wrap">
-                {profile.avatar ? (
+                {profile.avatar && !avatarError ? (
                   <img
                     src={profile.avatar}
                     alt={profile.username}
                     className="cc-avatar-img"
+                    crossOrigin="anonymous"
+                    onError={() => setAvatarError(true)}
                   />
                 ) : (
                   <div className="cc-avatar-fallback" aria-hidden="true">
