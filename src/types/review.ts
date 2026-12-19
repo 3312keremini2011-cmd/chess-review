@@ -1,6 +1,6 @@
 import type { PieceColor, RecordedMove } from './chess';
 
-/** Daima Beyaz perspektifine normalize edilmiş motor skoru */
+/** Always normalized to White's perspective */
 export type EvalScore =
   | { type: 'cp'; value: number }
   | { type: 'mate'; value: number };
@@ -19,7 +19,7 @@ export interface PositionEval {
   lines: PvLine[];
   bestMoveUci: string;
   score: EvalScore;
-  /** Beyazın kazanma olasılığı [0, 100] */
+  /** White's win probability [0, 100] */
   winPercentWhite: number;
 }
 
@@ -90,15 +90,29 @@ export interface BatchGameInput {
   opponentElo?: number;
   outcome: 'win' | 'loss' | 'draw';
   timeControlLabel: string;
-  /** Unix milisaniye */
+  /** Unix milliseconds */
   playedAt: number;
   opening?: string;
-  source: 'chesscom' | 'local' | 'bot' | 'online' | 'pgn';
+  source: 'chesscom' | 'lichess' | 'local' | 'bot' | 'online' | 'pgn';
+}
+
+export interface BlunderSnapshot {
+  fenAfter: string;
+  from: string;
+  to: string;
+  san: string;
+  moveNumber: number;
+  color: PieceColor;
+  evalBeforeLabel: string;
+  evalAfterLabel: string;
+  winLoss: number;
+  classification: MoveClassification;
+  missedMate: boolean;
 }
 
 /**
- * 1000 maçlık toplu taramada RAM şişmesini önlemek için yalnızca özet analiz sonucu tutulur;
- * hamle başına değerlendirme veya PV dizileri bellekte saklanmaz.
+ * Compact per-game summary for 2-1000 game bulk analysis to prevent RAM bloat;
+ * per-move evaluation and PV arrays are never retained in memory.
  */
 export interface BatchGameSummary {
   id: string;
@@ -118,6 +132,7 @@ export interface BatchGameSummary {
   counts: Record<MoveClassification, number>;
   pgn: string;
   source: BatchGameInput['source'];
+  worstBlunder?: BlunderSnapshot;
 }
 
 export interface BatchAggregateReport {

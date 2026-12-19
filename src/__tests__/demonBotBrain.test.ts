@@ -9,20 +9,20 @@ import {
   evalScoreToBotCp,
   findUnderpromotionMate,
   normalizePositionKey,
-  pickEvilMittensOpeningMove,
-  planEvilMittensSearchSpec,
+  pickDemonBotOpeningMove,
+  planDemonBotSearchSpec,
   selectCatAndMouseMove,
   shouldActivateCatAndMouse,
-} from '../engine/evilMittensBrain';
+} from '../engine/demonBotBrain';
 import {
-  EVIL_MITTENS_EVENT_MOOD,
-  EVIL_MITTENS_TAUNT_POOL,
+  DEMON_BOT_EVENT_MOOD,
+  DEMON_BOT_TAUNT_POOL,
   evaluatePlayerMoveDelta,
-  pickEvilMittensTaunt,
-  type EvilMittensEvent,
-} from '../engine/evilMittensTaunts';
+  pickDemonBotTaunt,
+  type DemonBotEvent,
+} from '../engine/demonBotTaunts';
 
-describe('Evil Mittens Beyni — Yenilmezlik Kilitleri & Kedi-Fare Stratejisi', () => {
+describe('200 Elo Demon Brain — Unbeatability Locks & Cat-and-Mouse Strategy', () => {
   it('tekrar (repetition) içeren aday hamleyi Kedi-Fare modunda kesinlikle eler', () => {
     // Beyaz çok önde (Vezir + Kale vs tek Şah + piyon); Qxf7 oynarsa daha önce görülmüş pozisyona düşüyor
     const fen = '7k/5p2/6Q1/8/8/8/8/R3K3 w - - 0 40';
@@ -296,7 +296,7 @@ describe('Evil Mittens Beyni — Yenilmezlik Kilitleri & Kedi-Fare Stratejisi', 
   });
 
   it('playStyle === "ruthless" iken troll açılış ve Kedi-Fare modu hiç devreye girmez', () => {
-    const opening = pickEvilMittensOpeningMove({
+    const opening = pickDemonBotOpeningMove({
       fen: START_FEN,
       nextPly: 1,
       uciMoves: [],
@@ -412,7 +412,7 @@ describe('Evil Mittens Beyni — Yenilmezlik Kilitleri & Kedi-Fare Stratejisi', 
 
     expect(detectCheapTrick(chess.fen(), uciMoves, 'b')).toBe(true);
 
-    const pick = pickEvilMittensOpeningMove({
+    const pick = pickDemonBotOpeningMove({
       fen: chess.fen(),
       nextPly: 4,
       uciMoves,
@@ -427,7 +427,7 @@ describe('Evil Mittens Beyni — Yenilmezlik Kilitleri & Kedi-Fare Stratejisi', 
     // Normal açılışta (1. e4) troll açılış havuzundan yasal bir hamle seçer
     const normalChess = new Chess();
     normalChess.move('e4');
-    const normalPick = pickEvilMittensOpeningMove({
+    const normalPick = pickDemonBotOpeningMove({
       fen: normalChess.fen(),
       nextPly: 2,
       uciMoves: ['e2e4'],
@@ -542,8 +542,8 @@ describe('Evil Mittens Beyni — Yenilmezlik Kilitleri & Kedi-Fare Stratejisi', 
     expect(underpromo).toEqual({ from: 'a7', to: 'a8', promotion: 'b' });
   });
 
-  it('planEvilMittensSearchSpec süresizde movetime, sürelide clock modu üretir', () => {
-    const unlimited = planEvilMittensSearchSpec({
+  it('planDemonBotSearchSpec uses movetime for unlimited and clock mode for timed games', () => {
+    const unlimited = planDemonBotSearchSpec({
       clocks: null,
       incrementMs: 0,
       botColor: 'b',
@@ -556,7 +556,7 @@ describe('Evil Mittens Beyni — Yenilmezlik Kilitleri & Kedi-Fare Stratejisi', 
       expect(unlimited.movetimeMs).toBeLessThanOrEqual(2800);
     }
 
-    const bullet = planEvilMittensSearchSpec({
+    const bullet = planDemonBotSearchSpec({
       clocks: { w: 45_000, b: 52_000 },
       incrementMs: 0,
       botColor: 'b',
@@ -573,26 +573,25 @@ describe('Evil Mittens Beyni — Yenilmezlik Kilitleri & Kedi-Fare Stratejisi', 
   });
 });
 
-describe('Evil Mittens Replik Motoru & Eval Delta Algılayıcı (evilMittensTaunts.ts)', () => {
-  it('her EvilMittensEvent için geçerli placeholder replik ve EvilMittensMood üretir', () => {
-    const allEvents = Object.keys(EVIL_MITTENS_TAUNT_POOL) as EvilMittensEvent[];
+describe('200 Elo Demon Taunt Engine & Eval Delta Detector (demonBotTaunts.ts)', () => {
+  it('returns valid English taunt and DemonBotMood for every DemonBotEvent', () => {
+    const allEvents = Object.keys(DEMON_BOT_TAUNT_POOL) as DemonBotEvent[];
     expect(allEvents.length).toBeGreaterThanOrEqual(15);
 
     for (const event of allEvents) {
-      const { pick } = pickEvilMittensTaunt(event, [], () => 0);
+      const { pick } = pickDemonBotTaunt(event, [], () => 0);
       expect(pick.text.trim().length).toBeGreaterThan(5);
       expect(pick.event).toBe(event);
-      expect(pick.mood).toBe(EVIL_MITTENS_EVENT_MOOD[event]);
+      expect(pick.mood).toBe(DEMON_BOT_EVENT_MOOD[event]);
     }
   });
 
-  it('anti-repeat havuzu son 8 repliği tekrar etmez', () => {
+  it('anti-repeat window avoids repeating the last 8 taunts', () => {
     let recent: string[] = [];
     const seenIds: string[] = [];
 
-    // 5 replikli player_blunder havuzundan ardışık 5 seçim -> hepsi benzersiz olmalı
     for (let i = 0; i < 5; i++) {
-      const { pick, nextRecentIds } = pickEvilMittensTaunt(
+      const { pick, nextRecentIds } = pickDemonBotTaunt(
         'player_blunder',
         recent,
         () => 0
@@ -602,8 +601,7 @@ describe('Evil Mittens Replik Motoru & Eval Delta Algılayıcı (evilMittensTaun
       recent = nextRecentIds;
     }
 
-    // Farklı olaylarla 8 pencerelik geçmişi doldur -> son 8'de olan hiçbir ID seçilmemeli
-    const events: EvilMittensEvent[] = [
+    const events: DemonBotEvent[] = [
       'game_start',
       'troll_opening',
       'cat_and_mouse',
@@ -615,11 +613,10 @@ describe('Evil Mittens Replik Motoru & Eval Delta Algılayıcı (evilMittensTaun
     ];
     let windowRecent: string[] = [];
     for (const ev of events) {
-      const { pick, nextRecentIds } = pickEvilMittensTaunt(ev, windowRecent, () => 0);
+      const { pick, nextRecentIds } = pickDemonBotTaunt(ev, windowRecent, () => 0);
       windowRecent = nextRecentIds;
       expect(windowRecent.length).toBeLessThanOrEqual(8);
-      // Aynı olayı tekrar çağırınca az önceki ilk ID (index 0) yerine farklı ID seçilmeli
-      const second = pickEvilMittensTaunt(ev, windowRecent, () => 0);
+      const second = pickDemonBotTaunt(ev, windowRecent, () => 0);
       expect(second.pick.id).not.toBe(pick.id);
     }
   });

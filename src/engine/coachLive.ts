@@ -18,8 +18,8 @@ import { StockfishClient } from './stockfishClient';
 import { CHESS_PUZZLES, type ChessPuzzle } from '../data/puzzles';
 
 /**
- * Koç Levy'nin sarı yıldırımlı öfke (gemini-svg(1).svg) ve canlı maçta
- * kırmızı lazer ceza akışını tetikleyen ağır hata türleri.
+ * Catastrophic error types that trigger Evil Coach's lightning rage mode
+ * and live red-laser punishment flow.
  */
 export type RageTriggerReason =
   | 'ruined_mate'
@@ -74,14 +74,13 @@ function getMaterialAdvantageFor(fen: string, color: PieceColor): number {
 }
 
 /**
- * Bir hamlenin Koç Levy'nin sarı yıldırımlı öfke modunu tetikleyecek düzeyde
- * yıkıcı olup olmadığını (Game Review ve canlı Koç maçı için tek doğruluk kaynağı) belirler:
- *  - Motorun en iyi hamlesine (`bestMoveUci === playedUci`) veya `book/brilliant/great/best/good`
- *    sınıflandırmalarına ASLA öfke/lazer tetiklenmez.
- *  1) 1–3 hamlede zorunlu mat varken matı tamamen bozmak
- *  2) Kazanılmış / üstün konumda pat (stalemate) yapmak
- *  3) Oynanabilir konumda (`winBefore >= 12`) rakibe 1–3 hamlede zorunlu mat vermek
- *  4) Açıkça kazanılmış bir konumu tek hamlede tamamen kaybetmek
+ * Single source of truth for Evil Coach's catastrophic rage trigger
+ * (used by both Match Autopsy and Live Evil Coach mode):
+ *  - Never triggers on the engine's best move or book/brilliant/great/best/good moves.
+ *  1) Ruining a forced mate in 1–3 moves
+ *  2) Stalemating a winning position
+ *  3) Allowing opponent forced mate in 1–3 from a playable position (`winBefore >= 12`)
+ *  4) Collapsing a completely won position in a single move
  */
 export function detectCatastrophicRage(
   input: RageDetectionInput
@@ -288,9 +287,7 @@ function moveHangsQueenCatastrophically(
 }
 
 /**
- * Koç Levy'ye karşı oynarken oyuncu bir taşa dokunduğunda veya sürüklediğinde
- * (< 2 ms senkron kontrol + mevcut Stockfish ön değerlendirmesi) o taşın/hamlenin
- * 1–3 hamlede matı bozup bozmadığını, pat yapıp yapmadığını veya mata yol açıp açmadığını tespit eder.
+ * Synchronous (< 2ms) danger detector when touching/dragging a piece against Evil Coach.
  */
 export function inspectTouchedPieceDanger(
   fen: string,
@@ -556,8 +553,8 @@ export interface LiveMoveEvaluationResult {
 }
 
 /**
- * Koç Levy'ye karşı canlı maçta her oyuncu hamlesini anında (MultiPV 2, tam güç)
- * değerlendirip rozet ve olası öfke/lazer tetiğini üreten özel Stockfish yöneticisi.
+ * Dedicated Stockfish controller that evaluates each player move live (MultiPV 2, full strength)
+ * during an Evil Coach match and emits move badges + catastrophic rage triggers.
  */
 export class LiveCoachController {
   private client: StockfishClient | null = null;

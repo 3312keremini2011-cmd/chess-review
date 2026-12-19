@@ -1,19 +1,26 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en" data-color-scheme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="description"
+      content="BriChess — Free zero-login Stockfish 19 Match Autopsy, 2–1000 game Bulk Roast, and 9:16 Chess Ego Receipts."
+    />
     <script>
       try {
         var s = localStorage.getItem('color-scheme');
         if (s === 'light' || s === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = s;
           document.documentElement.dataset.colorScheme = s;
+        } else {
+          document.querySelector('meta[name="color-scheme"]').content = 'dark';
+          document.documentElement.dataset.colorScheme = 'dark';
         }
       } catch (e) {}
     </script>
-    <title>Satranç — Game Review</title>
+    <title>BriChess — Match Autopsy &amp; Chess Ego Roast</title>
   </head>
   <body>
     <div id="root"></div>

@@ -22,9 +22,9 @@ interface PgnModalProps {
   onImportFen: (fen: string) => void;
 }
 
-const SAMPLE_PGN = `[Event "Örnek İtalyan Oyunu"]
-[White "Beyaz"]
-[Black "Siyah"]
+const SAMPLE_PGN = `[Event "Sample Italian Game"]
+[White "White"]
+[Black "Black"]
 [Result "1-0"]
 
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. Qb3 Nce7 11. O-O O-O 1-0`;
@@ -59,7 +59,7 @@ export function PgnModal({
       }
     };
     reader.onerror = () => {
-      setError('PGN dosyası okunamadı.');
+      setError('Could not read the PGN file.');
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -69,14 +69,14 @@ export function PgnModal({
     setError(null);
     const trimmed = pgnText.trim();
     if (!trimmed) {
-      setError('Lütfen bir PGN metni yapıştırın veya .pgn dosyası seçin.');
+      setError('Please paste PGN text or choose a .pgn file.');
       return;
     }
 
     const parsed = parsePgnGame(trimmed, 'pgn');
     if (!parsed) {
       setError(
-        'Geçersiz PGN biçimi. Hamlelerin standart satranç notasyonunda olduğundan emin olun.'
+        'Invalid PGN format. Make sure moves use standard chess notation.'
       );
       return;
     }
@@ -95,7 +95,7 @@ export function PgnModal({
     setError(null);
     const trimmed = fenText.trim();
     if (!isValidFen(trimmed)) {
-      setError('Geçersiz FEN konumu.');
+      setError('Invalid FEN position.');
       return;
     }
     onImportFen(trimmed);
@@ -106,9 +106,9 @@ export function PgnModal({
   const handleCopy = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopyFeedback(`${label} kopyalandı`);
+      setCopyFeedback(`${label} copied`);
     } catch {
-      setCopyFeedback('Kopyalama başarısız');
+      setCopyFeedback('Copy failed');
     }
     window.setTimeout(() => setCopyFeedback(null), 1800);
   };
@@ -120,7 +120,7 @@ export function PgnModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `satranc-oyunu-${new Date().toISOString().slice(0, 10)}.pgn`;
+    a.download = `brichess-game-${new Date().toISOString().slice(0, 10)}.pgn`;
     document.body.append(a);
     a.click();
     a.remove();
@@ -130,11 +130,11 @@ export function PgnModal({
   return (
     <ModalDialog
       open={open}
-      title="PGN & FEN Yönetimi"
+      title="PGN & FEN Tools"
       size="md"
       onClose={onClose}
     >
-      <div className="modal-tabs" role="tablist" aria-label="PGN sekmeleri">
+      <div className="modal-tabs" role="tablist" aria-label="PGN tabs">
         <button
           type="button"
           role="tab"
@@ -145,7 +145,7 @@ export function PgnModal({
             setError(null);
           }}
         >
-          PGN / FEN Yükle
+          Import PGN / FEN
         </button>
         <button
           type="button"
@@ -157,7 +157,7 @@ export function PgnModal({
             setError(null);
           }}
         >
-          Dışa Aktar
+          Export
         </button>
       </div>
 
@@ -176,7 +176,7 @@ export function PgnModal({
               className="btn"
               onClick={() => fileInputRef.current?.click()}
             >
-              .pgn Dosyası Seç
+              Choose .pgn File
             </button>
             <button
               type="button"
@@ -186,13 +186,13 @@ export function PgnModal({
                 setError(null);
               }}
             >
-              Örnek PGN Doldur
+              Load Sample PGN
             </button>
           </div>
 
           <div className="form-field">
             <label htmlFor={pgnInputId} className="form-label">
-              PGN Metni
+              PGN Text
             </label>
             <textarea
               id={pgnInputId}
@@ -203,7 +203,7 @@ export function PgnModal({
                 setPgnText(e.target.value);
                 if (error) setError(null);
               }}
-              placeholder='[White "Oyuncu 1"]&#10;[Black "Oyuncu 2"]&#10;&#10;1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...'
+              placeholder='[White "Player 1"]&#10;[Black "Player 2"]&#10;&#10;1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...'
               spellCheck={false}
             />
           </div>
@@ -220,7 +220,7 @@ export function PgnModal({
               className="btn"
               disabled={!pgnText.trim()}
             >
-              Tahtaya Yükle
+              Load on Board
             </button>
             <button
               type="button"
@@ -228,7 +228,7 @@ export function PgnModal({
               disabled={!pgnText.trim()}
               onClick={() => handleImportSubmit(true)}
             >
-              Yükle ve Game Review Başlat
+              Load &amp; Run Match Autopsy
             </button>
           </div>
 
@@ -236,7 +236,7 @@ export function PgnModal({
 
           <div className="form-field">
             <label htmlFor={fenInputId} className="form-label">
-              Veya Özel FEN Pozisyonu Yükle
+              Or Load Custom FEN Position
             </label>
             <div className="inline-input-row">
               <input
@@ -258,7 +258,7 @@ export function PgnModal({
                 onClick={handleLoadFen}
                 disabled={!fenText.trim()}
               >
-                FEN Yükle
+                Load FEN
               </button>
             </div>
           </div>
@@ -266,7 +266,7 @@ export function PgnModal({
       ) : (
         <div className="modal-stack">
           <div className="form-field">
-            <span className="form-label">Mevcut Oyun PGN</span>
+            <span className="form-label">Current Game PGN</span>
             <textarea
               className="text-area mono"
               rows={7}
@@ -279,7 +279,7 @@ export function PgnModal({
                 className="btn"
                 onClick={() => handleCopy(currentPgn, 'PGN')}
               >
-                PGN Kopyala
+                Copy PGN
               </button>
               <button
                 type="button"
@@ -287,13 +287,13 @@ export function PgnModal({
                 onClick={handleDownloadPgn}
                 disabled={!hasMoves}
               >
-                .pgn İndir
+                Download .pgn
               </button>
             </div>
           </div>
 
           <div className="form-field">
-            <span className="form-label">Görüntülenen Konum FEN</span>
+            <span className="form-label">Current Position FEN</span>
             <div className="inline-input-row">
               <input
                 type="text"
@@ -306,7 +306,7 @@ export function PgnModal({
                 className="btn"
                 onClick={() => handleCopy(currentFen, 'FEN')}
               >
-                Kopyala
+                Copy
               </button>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { GothamCoachAvatar } from './GothamCoachAvatar';
+import { EvilCoachAvatar } from './EvilCoachAvatar';
 
 export type HorrorOverlayBanner = 'none' | 'great' | 'failure' | 'connection_error';
 
@@ -11,9 +11,8 @@ interface HorrorPunishmentOverlayProps {
 }
 
 /**
- * Hayır denildiğinde devreye giren siyah-beyaz yüksek kontrastlı korku atmosferi,
- * her bulmaca sonrası ürkütücü "GREAT" ekranı, başarısızlıkta "YOU ARE FAILURE"
- * ve ardından sayfayı yenilemeyi gerektiren gerçekçi site bağlantı hatası ekranı.
+ * High-contrast monochrome punishment overlay triggered when declining a takeback,
+ * showing eerie GREAT / YOU ARE FAILURE stamps and a simulated disconnect screen.
  */
 export function HorrorPunishmentOverlay({
   punishmentActive,
@@ -26,12 +25,12 @@ export function HorrorPunishmentOverlay({
 
   return createPortal(
     <>
-      {/* Siyah-beyaz yüksek kontrastlı CRT/Statik korku katmanı */}
+      {/* Monochrome CRT vignette */}
       {punishmentActive && banner !== 'connection_error' && (
         <div className="horror-static-vignette" aria-hidden="true" />
       )}
 
-      {/* Bulmaca çözüldü: Ürkütücü GREAT */}
+      {/* Puzzle solved stamp */}
       {banner === 'great' && (
         <div
           className="horror-stamp-overlay is-great"
@@ -39,7 +38,7 @@ export function HorrorPunishmentOverlay({
           aria-live="assertive"
         >
           <div className="horror-stamp-card">
-            <GothamCoachAvatar mood="rage_lightning" size={118} />
+            <EvilCoachAvatar mood="rage_lightning" size={118} />
             <div className="horror-stamp-word" data-text="GREAT">
               GREAT
             </div>
@@ -50,7 +49,7 @@ export function HorrorPunishmentOverlay({
         </div>
       )}
 
-      {/* Bulmaca başarısız: Ürkütücü YOU ARE FAILURE */}
+      {/* Puzzle failed stamp */}
       {banner === 'failure' && (
         <div
           className="horror-stamp-overlay is-failure"
@@ -58,16 +57,16 @@ export function HorrorPunishmentOverlay({
           aria-live="assertive"
         >
           <div className="horror-stamp-card">
-            <GothamCoachAvatar mood="rage_lightning" size={142} />
+            <EvilCoachAvatar mood="rage_lightning" size={142} />
             <div className="horror-stamp-word horror-stamp-word--failure" data-text="YOU ARE FAILURE">
               YOU ARE FAILURE
             </div>
-            <div className="horror-stamp-sub">BAĞLANTI KESİLİYOR...</div>
+            <div className="horror-stamp-sub">CONNECTION TERMINATED...</div>
           </div>
         </div>
       )}
 
-      {/* Site Bağlantı Hatası — Düzelmesi için sayfa yenileme (Refresh) gerekir */}
+      {/* Simulated disconnect screen — reload to reset */}
       {banner === 'connection_error' && (
         <div
           className="site-conn-error-screen"
@@ -93,19 +92,19 @@ export function HorrorPunishmentOverlay({
               <path d="M18 31c2-2.5 10-2.5 12 0" />
             </svg>
             <h1 id="conn-err-title" className="site-conn-error-title">
-              Bu siteye ulaşılamıyor
+              This site can&apos;t be reached
             </h1>
             <p className="site-conn-error-desc">
-              <strong>{typeof window !== 'undefined' ? window.location.host || 'localhost' : 'chess'}</strong>{' '}
-              bağlanmayı reddetti.
+              <strong>{typeof window !== 'undefined' ? window.location.host || 'localhost' : 'brichess'}</strong>{' '}
+              refused to connect.
             </p>
             <p className="site-conn-error-hint">
-              Aşağıdakileri deneyin:
+              Try the following:
             </p>
             <ul className="site-conn-error-list">
-              <li>Bağlantıyı kontrol edin</li>
-              <li>Proxy ve güvenlik duvarını kontrol edin</li>
-              <li>Sayfayı yenileyin (F5)</li>
+              <li>Checking the connection</li>
+              <li>Checking the proxy and the firewall</li>
+              <li>Reloading the page (F5)</li>
             </ul>
             <div className="site-conn-error-code">ERR_CONNECTION_REFUSED</div>
             <div className="site-conn-error-actions">
@@ -114,7 +113,7 @@ export function HorrorPunishmentOverlay({
                 className="site-conn-reload-btn"
                 onClick={() => window.location.reload()}
               >
-                Yeniden Yükle
+                Reload
               </button>
             </div>
           </div>

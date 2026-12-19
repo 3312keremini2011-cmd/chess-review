@@ -22,22 +22,28 @@ import {
 import {
   BadgeIcon,
   BatchAnalyzeIcon,
+  DiamondSparkIcon,
   SideSwatchIcon,
   StopIcon,
 } from './Icons';
+import {
+  generateBulkGameRoast,
+  type EgoReceiptData,
+} from '../utils/roastEngine';
+import { ReceiptShareModal } from './ReceiptShareModal';
 
 interface BatchReviewPanelProps {
-  /** Görüntülenen oyuncu adı */
+  /** Displayed player name */
   playerName: string;
-  /** Kullanılabilir maç sayısı biliniyorsa üst bilgi olarak gösterilir (yerel geçmişte) */
+  /** Optional known available games count (e.g., local saved history) */
   availableGamesCount?: number;
-  /** Seçilen N maç için `BatchGameInput[]` sağlayan fonksiyon */
+  /** Fetches N games for bulk Stockfish analysis */
   loadGames: (
     count: number,
     signal: AbortSignal,
     onFetchProgress: (collected: number, target: number) => void
   ) => Promise<BatchGameInput[]>;
-  /** Listedeki bir maça tıklandığında o maçı detaylı tekil Game Review ile açar */
+  /** Opens a selected game in detailed single-game Match Autopsy */
   onOpenSingleReview: (parsed: ParsedPgnGame, perspective: PieceColor) => void;
 }
 
@@ -58,7 +64,7 @@ const SECONDARY_BADGES: ReadonlyArray<MoveClassification> = [
 function formatDateMs(ms: number): string {
   if (!ms || !Number.isFinite(ms)) return '—';
   try {
-    return new Intl.DateTimeFormat('tr-TR', {
+    return new Intl.DateTimeFormat('en-US', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -96,6 +102,8 @@ export function BatchReviewPanel({
   const [progress, setProgress] = useState<BatchReviewProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listTab, setListTab] = useState<'best' | 'worst' | 'all'>('best');
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptData, setReceiptData] = useState<EgoReceiptData | null>(null);
 
   // Oyuncu değiştiğinde eski oturumu temizle
   useEffect(() => {
@@ -201,7 +209,7 @@ export function BatchReviewPanel({
 
       if (games.length === 0) {
         setProgress(null);
-        setError('Toplu analiz için uygun standart satranç maçı bulunamadı.');
+        setError('No eligible standard chess games found for bulk analysis.');
         return;
       }
 
@@ -222,7 +230,7 @@ export function BatchReviewPanel({
       setError(
         err instanceof Error
           ? err.message
-          : 'Toplu analiz sırasında beklenmeyen bir hata oluştu.'
+          : 'An unexpected error occurred during bulk analysis.'
       );
       setProgress((prev) =>
         prev
@@ -247,7 +255,7 @@ export function BatchReviewPanel({
   const handleClickSummaryGame = (summary: BatchGameSummary) => {
     const parsed = parsePgnGame(summary.pgn, summary.source);
     if (!parsed || parsed.moves.length === 0) {
-      setError('Seçilen maçın PGN verisi açılamadı.');
+      setError('Could not parse the selected game PGN.');
       return;
     }
     parsed.metadata = {
@@ -301,10 +309,10 @@ export function BatchReviewPanel({
         <div className="batch-config-row">
           <div className="batch-field">
             <span className="batch-field-label">
-              Maç Sayısı ({MIN_BATCH_GAMES}–{MAX_BATCH_GAMES})
+              Games to Scan ({MIN_BATCH_GAMES}–{MAX_BATCH_GAMES})
             </span>
             <div className="batch-count-controls">
-              <div className="batch-quick-chips" role="group" aria-label="Hızlı maç sayısı">
+              <div className="batch-quick-chips" role="group" aria-label="Quick game count">
                 {BATCH_QUICK_COUNTS.map((n) => (
                   <button
                     key={n}
@@ -323,7 +331,7 @@ export function BatchReviewPanel({
                 ))}
               </div>
               <label htmlFor={countInputId} className="sr-only">
-                Özel maç sayısı
+                Custom game count
               </label>
               <input
                 id={countInputId}
@@ -339,19 +347,19 @@ export function BatchReviewPanel({
                 disabled={isRunning}
                 onChange={(e) => handleCustomCountChange(e.target.value)}
                 onBlur={handleCustomCountBlur}
-                aria-label="Özel maç sayısı"
+                aria-label="Custom game count"
               />
             </div>
           </div>
 
           <div className="batch-field">
             <span className="batch-field-label">
-              Toplu Derinlik (MultiPV 2)
+              Bulk Depth (MultiPV 2)
             </span>
             <div
               className="depth-selector"
               role="group"
-              aria-label="Toplu analiz derinliği"
+              aria-label="Bulk analysis depth"
             >
               {BATCH_REVIEW_DEPTHS.map((opt) => (
                 <button
@@ -374,14 +382,13 @@ export function BatchReviewPanel({
             {availableGamesCount !== undefined &&
             availableGamesCount < MIN_BATCH_GAMES ? (
               <span>
-                Toplu analiz için en az {MIN_BATCH_GAMES} kayıtlı maç gereklidir
-                (mevcut: {availableGamesCount}).
+                At least {MIN_BATCH_GAMES} saved games are required for bulk roast
+                (currently: {availableGamesCount}).
               </span>
             ) : (
               <span>
-                <strong>{playerName}</strong> oyuncusunun son{' '}
-                <strong>{requestedCount}</strong> maçı ortak FEN önbelleğiyle
-                taranır.
+                Scans <strong>{playerName}</strong>&apos;s last{' '}
+                <strong>{requestedCount}</strong> games with a shared FEN cache.
               </span>
             )}
           </div>
@@ -393,7 +400,7 @@ export function BatchReviewPanel({
               onClick={handleStop}
             >
               <StopIcon size={12} />
-              <span>Durdur</span>
+              <span>Stop</span>
             </button>
           ) : (
             <button
@@ -403,7 +410,7 @@ export function BatchReviewPanel({
               onClick={() => void handleStart()}
             >
               <BatchAnalyzeIcon size={14} />
-              <span>Toplu Analizi Başlat</span>
+              <span>Start Bulk Roast</span>
             </button>
           )}
         </div>
@@ -415,24 +422,24 @@ export function BatchReviewPanel({
         </div>
       )}
 
-      {/* Canlı İlerleme Çubuğu */}
+      {/* Live Progress Bar */}
       {progress && (
         <div className="batch-progress-card" role="status" aria-live="polite">
           <div className="batch-progress-header">
             <span className="batch-progress-title">
               {progress.status === 'fetching' && fetchStatus
-                ? `Arşivden maçlar toplanıyor (${fetchStatus.collected} / ${fetchStatus.target})...`
+                ? `Fetching games from archives (${fetchStatus.collected} / ${fetchStatus.target})...`
                 : progress.status === 'loading_engine'
-                  ? 'Stockfish 19 Lite motoru hazırlanıyor...'
+                  ? 'Booting Stockfish 19 Lite engine...'
                   : progress.status === 'analyzing'
-                    ? `${progress.completedGames} / ${progress.totalGames} maç tamamlandı`
+                    ? `${progress.completedGames} / ${progress.totalGames} games analyzed`
                     : progress.status === 'stopped'
-                      ? `Durduruldu — ${progress.aggregate.analyzedGames} / ${progress.totalGames} maç analiz edildi`
+                      ? `Stopped — ${progress.aggregate.analyzedGames} / ${progress.totalGames} games analyzed`
                       : progress.status === 'done'
-                        ? `Tamamlandı — ${progress.aggregate.analyzedGames} / ${progress.totalGames} maç analiz edildi`
-                        : 'Hata oluştu'}
+                        ? `Done — ${progress.aggregate.analyzedGames} / ${progress.totalGames} games analyzed`
+                        : 'Analysis error'}
             </span>
-            <span className="mono batch-progress-pct">%{progressPct}</span>
+            <span className="mono batch-progress-pct">{progressPct}%</span>
           </div>
 
           <div className="progress-track">
@@ -445,63 +452,82 @@ export function BatchReviewPanel({
           <div className="batch-progress-meta">
             {isRunning ? (
               <span>
-                Tahmini kalan süre:{' '}
+                Est. remaining:{' '}
                 <strong className="mono">
                   {formatEtaMs(progress.estimatedRemainingMs)}
                 </strong>
               </span>
             ) : (
               <span>
-                Süre:{' '}
+                Elapsed:{' '}
                 <strong className="mono">
                   {formatEtaMs(progress.elapsedMs).replace(/^~/, '')}
                 </strong>
               </span>
             )}
             <span className="muted">
-              Önbellek isabeti:{' '}
+              Cache hits:{' '}
               <strong className="mono">{progress.cacheHits}</strong>
               {progress.skippedGames > 0 && (
-                <> · Atlanan: {progress.skippedGames}</>
+                <> · Skipped: {progress.skippedGames}</>
               )}
             </span>
           </div>
         </div>
       )}
 
-      {/* Toplu Performans Karnesi (durdurulsa bile o ana kadarki sonuçları gösterir) */}
+      {/* Aggregate Performance Report */}
       {hasResults && progress && (
         <div className="batch-report">
+          <button
+            type="button"
+            className="receipt-cta-btn receipt-cta-btn--bulk"
+            onClick={() => {
+              const roast = generateBulkGameRoast({
+                playerName,
+                aggregate: progress.aggregate,
+                summaries: progress.summaries,
+                depth: batchDepth,
+              });
+              setReceiptData(roast);
+              setReceiptOpen(true);
+            }}
+          >
+            <DiamondSparkIcon size={13} />
+            <span>Share Ego Receipt (9:16)</span>
+          </button>
+
           <div className="batch-kpi-grid">
             <div className="batch-kpi-card is-accent">
-              <span className="batch-kpi-label">Ortalama Doğruluk</span>
+              <span className="batch-kpi-label">Average Accuracy</span>
               <span className="batch-kpi-value mono">
-                %{progress.aggregate.averageAccuracy.toFixed(1)}
+                {progress.aggregate.averageAccuracy.toFixed(1)}%
               </span>
               <span className="batch-kpi-sub">
-                {progress.aggregate.analyzedGames} maç · Derinlik {batchDepth}
+                {progress.aggregate.analyzedGames} games · Depth {batchDepth}
               </span>
             </div>
 
             <div className="batch-kpi-card">
-              <span className="batch-kpi-label">Sonuç Dağılımı</span>
+              <span className="batch-kpi-label">W / D / L Record</span>
               <div className="batch-wdl-row mono">
-                <span className="wdl-w">{progress.aggregate.wins}G</span>
-                <span className="wdl-d">{progress.aggregate.draws}B</span>
-                <span className="wdl-l">{progress.aggregate.losses}M</span>
+                <span className="wdl-w">{progress.aggregate.wins}W</span>
+                <span className="wdl-d">{progress.aggregate.draws}D</span>
+                <span className="wdl-l">{progress.aggregate.losses}L</span>
               </div>
               <span className="batch-kpi-sub">
-                Kazanma %
+                Win rate{' '}
                 {Math.round(
                   (progress.aggregate.wins /
                     Math.max(1, progress.aggregate.analyzedGames)) *
                     100
                 )}
+                %
               </span>
             </div>
           </div>
 
-          {/* Öne Çıkan Rozetler: Brilliant / Great / Mistake / Blunder */}
+          {/* Highlight Badges: Brilliant / Great / Mistake / Blunder */}
           <div className="batch-badges-grid">
             {HIGHLIGHT_BADGES.map((cls) => {
               const meta = BADGE_META[cls];
@@ -545,12 +571,12 @@ export function BatchReviewPanel({
             })}
           </div>
 
-          {/* En İyi / En Kötü / Tüm Maçlar Listesi */}
+          {/* Best / Worst / All Games List */}
           <div className="batch-games-section">
             <div
               className="batch-list-tabs"
               role="tablist"
-              aria-label="Maç performans listesi"
+              aria-label="Game performance list"
             >
               <button
                 type="button"
@@ -559,7 +585,7 @@ export function BatchReviewPanel({
                 className={`chip-btn${listTab === 'best' ? ' active' : ''}`}
                 onClick={() => setListTab('best')}
               >
-                En İyi Maçlar ({progress.aggregate.bestGames.length})
+                Best Games ({progress.aggregate.bestGames.length})
               </button>
               <button
                 type="button"
@@ -568,7 +594,7 @@ export function BatchReviewPanel({
                 className={`chip-btn${listTab === 'worst' ? ' active' : ''}`}
                 onClick={() => setListTab('worst')}
               >
-                En Kötü Maçlar ({progress.aggregate.worstGames.length})
+                Worst Games ({progress.aggregate.worstGames.length})
               </button>
               <button
                 type="button"
@@ -577,7 +603,7 @@ export function BatchReviewPanel({
                 className={`chip-btn${listTab === 'all' ? ' active' : ''}`}
                 onClick={() => setListTab('all')}
               >
-                Tümü ({progress.summaries.length})
+                All ({progress.summaries.length})
               </button>
             </div>
 
@@ -588,7 +614,7 @@ export function BatchReviewPanel({
                   type="button"
                   className="batch-game-item"
                   onClick={() => handleClickSummaryGame(g)}
-                  title="Detaylı tekil Game Review ekranında aç"
+                  title="Open in full single-game Match Autopsy"
                 >
                   <span className={`outcome-bar ${g.outcome}`} />
                   <div className="batch-game-main">
@@ -607,7 +633,7 @@ export function BatchReviewPanel({
                     </div>
                     <div className="cc-game-meta">
                       <span className="tag-pill">{g.timeControlLabel}</span>
-                      <span>{g.movesCount} hamle</span>
+                      <span>{g.movesCount} moves</span>
                       <span>{formatDateMs(g.playedAt)}</span>
                       {g.counts.brilliant > 0 && (
                         <span className="batch-mini-tag brilliant">
@@ -631,22 +657,28 @@ export function BatchReviewPanel({
                             : ''
                       }`}
                     >
-                      %{g.playerAccuracy.toFixed(1)}
+                      {g.playerAccuracy.toFixed(1)}%
                     </span>
-                    <span className="batch-open-hint">Detaylı Analiz →</span>
+                    <span className="batch-open-hint">Open Autopsy →</span>
                   </div>
                 </button>
               ))}
               {listTab === 'all' && visibleGames.length > 100 && (
                 <div className="batch-more-note muted">
-                  İlk 100 maç listeleniyor; toplam {visibleGames.length} maç
-                  istatistiklere dahildir.
+                  Showing first 100 games; all {visibleGames.length} games are
+                  included in totals.
                 </div>
               )}
             </div>
           </div>
         </div>
       )}
+
+      <ReceiptShareModal
+        open={receiptOpen}
+        receiptData={receiptData}
+        onClose={() => setReceiptOpen(false)}
+      />
     </div>
   );
 }

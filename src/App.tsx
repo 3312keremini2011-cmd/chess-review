@@ -9,7 +9,11 @@ import type {
   RecordedMove,
   TimeControlId,
 } from './types/chess';
-import type { PositionEval, ReviewedMove } from './types/review';
+import type {
+  PositionEval,
+  ReviewedMove,
+  SingleReviewDepth,
+} from './types/review';
 import { CapturedBar } from './components/CapturedBar';
 import {
   ChessBoard,
@@ -20,19 +24,24 @@ import {
 import { EvalBar } from './components/EvalBar';
 import { PieceStyleContext } from './components/PieceIcon';
 import { PromotionDialog } from './components/PromotionDialog';
+import { CoachCard } from './components/CoachCard';
+import { DemonBotCard } from './components/DemonBotCard';
 import {
   SidePanel,
   type BotOpponentType,
   type BotPanelInfo,
-  type EvilMittensPanelInfo,
+  type DemonBotPanelInfo,
   type OnlineRoomInfo,
   type PunishmentPanelInfo,
 } from './components/SidePanel';
-import { TopNav } from './components/TopNav';
+import { TopNav, type AppView } from './components/TopNav';
+import { HomeHub, type HubBotMatchRequest } from './components/HomeHub';
 import { PgnModal } from './components/PgnModal';
 import { ChessComModal } from './components/ChessComModal';
 import { AccountModal } from './components/AccountModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ReceiptShareModal } from './components/ReceiptShareModal';
+import { generateSingleGameRoast } from './utils/roastEngine';
 import { PuzzlePanel, type PuzzleStatus } from './components/PuzzlePanel';
 import {
   RedLaserOverlay,
@@ -68,20 +77,20 @@ import {
   resolveBotPlayerColor,
   type BotElo,
   type BotSideChoice,
-  type EvilMittensMoveResult,
-  type EvilMittensTelemetryUpdate,
+  type DemonBotMoveResult,
+  type DemonBotTelemetryUpdate,
 } from './engine/botPlayer';
 import {
-  formatEvilMittensTelemetryBadge,
-  resolveEvilMittensRuntimeConfig,
+  formatDemonTelemetryBadge,
+  resolveDemonRuntimeConfig,
 } from './engine/engineCapabilities';
-import type { EvilMittensPlayStyle } from './engine/evilMittensBrain';
+import type { DemonBotPlayStyle } from './engine/demonBotBrain';
 import {
   evaluatePlayerMoveDelta,
-  pickEvilMittensTaunt,
-  type EvilMittensEvent,
-  type EvilMittensMood,
-} from './engine/evilMittensTaunts';
+  pickDemonBotTaunt,
+  type DemonBotEvent,
+  type DemonBotMood,
+} from './engine/demonBotTaunts';
 import { BADGE_META } from './engine/badges';
 import {
   inspectTouchedPieceDanger,
@@ -91,7 +100,7 @@ import {
 } from './engine/coachLive';
 import {
   buildCoachContextFromReviewedMove,
-  evaluateTurkishCoachFeedback,
+  evaluateCoachFeedback,
   getLaserBlunderPromptFeedback,
   getLiveCoachWelcomeFeedback,
   getPostRollbackFeedback,
@@ -119,8 +128,8 @@ import {
   type TransportConnectionStatus,
 } from './extensions/transport';
 import {
-  playEvilMittensMeow,
-  playEvilMittensPurr,
+  playDemonCackle,
+  playDemonGrowl,
   playGameEndSound,
   playHorrorFailureStinger,
   playHorrorGreatStinger,
@@ -158,7 +167,7 @@ interface BotMeta {
   elo: BotElo;
   sideChoice: BotSideChoice;
   playerColor: PieceColor;
-  evilMittensStyle: EvilMittensPlayStyle;
+  demonBotStyle: DemonBotPlayStyle;
 }
 
 interface BlunderLaserFlow {
@@ -200,8 +209,8 @@ const INITIAL_PUNISHMENT_STATE: PunishmentGauntletState = {
 };
 
 /**
- * Koç Levy'nin ekrandaki avatar gözleri ile tahtadaki hedef karenin
- * piksel merkez koordinatlarını ölçer (kırmızı lazer ışını için).
+ * Measures pixel coordinates from Evil Coach's avatar eyes to the target square
+ * for the live red-laser overlay.
  */
 function measureLaserBeamCoords(targetSquare: Square): LaserBeamCoords | null {
   if (typeof document === 'undefined') return null;
@@ -324,7 +333,9 @@ export function App() {
 
   // Kullanıcı, görünüm ve modal durumları
   const [user, setUser] = useState<UserProfile | null>(() => getCurrentUser());
-  const [activeView, setActiveView] = useState<'play' | 'puzzles'>('play');
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    initial.onlineMeta ? 'play' : 'hub'
+  );
   const {
     preference: colorScheme,
     systemScheme,
@@ -344,6 +355,11 @@ export function App() {
   >(undefined);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [receiptSide, setReceiptSide] = useState<PieceColor>('w');
+  const [reviewTab, setReviewTab] = useState<'overview' | 'moves' | 'badges'>(
+    'moves'
+  );
 
   // Oyun modu & süre & üst veri durumları
   const [onlineMeta, setOnlineMeta] = useState<OnlineMeta | null>(
@@ -352,8 +368,8 @@ export function App() {
   const [botMeta, setBotMeta] = useState<BotMeta | null>(null);
   const [preferredBotOpponent, setPreferredBotOpponent] =
     useState<BotOpponentType>('coach');
-  const [preferredEvilMittensStyle, setPreferredEvilMittensStyle] =
-    useState<EvilMittensPlayStyle>('cat_and_mouse');
+  const [preferredDemonStyle, setPreferredDemonStyle] =
+    useState<DemonBotPlayStyle>('cat_and_mouse');
   const [preferredBotElo, setPreferredBotElo] = useState<BotElo>(1200);
   const [preferredBotSide, setPreferredBotSide] = useState<BotSideChoice>('w');
   const [timeControlId, setTimeControlId] =
@@ -363,30 +379,30 @@ export function App() {
   const [lastEloDelta, setLastEloDelta] = useState<number | null>(null);
   const [gameSessionId, setGameSessionId] = useState(1);
 
-  // Evil Mittens (1 ELO) canlı replik, ruh hali ve motor telemetri durumları
-  const evilMittensRecentTauntsRef = useRef<string[]>([]);
-  const evilMittensGoodStreakRef = useRef<number>(0);
-  const evilMittensPrevBotEvalRef = useRef<number | null>(null);
-  const evilMittensPurrPlayedRef = useRef<boolean>(false);
-  const evilMittensLowTimeTauntedRef = useRef<boolean>(false);
-  const evilMittensEndTauntedSessionRef = useRef<number>(0);
-  const [evilMittensTaunt, setEvilMittensTaunt] = useState<{
+  // 200 Elo Demon live taunts, mood, and engine telemetry
+  const demonRecentTauntsRef = useRef<string[]>([]);
+  const demonGoodStreakRef = useRef<number>(0);
+  const demonPrevBotEvalRef = useRef<number | null>(null);
+  const demonGrowlPlayedRef = useRef<boolean>(false);
+  const demonLowTimeTauntedRef = useRef<boolean>(false);
+  const demonEndTauntedSessionRef = useRef<number>(0);
+  const [demonTaunt, setDemonTaunt] = useState<{
     text: string;
-    mood: EvilMittensMood;
-    event: EvilMittensEvent;
+    mood: DemonBotMood;
+    event: DemonBotEvent;
   }>(() => {
-    const { pick } = pickEvilMittensTaunt('game_start');
+    const { pick } = pickDemonBotTaunt('game_start');
     return { text: pick.text, mood: pick.mood, event: pick.event };
   });
-  const [evilMittensTelemetry, setEvilMittensTelemetry] = useState<{
+  const [demonTelemetry, setDemonTelemetry] = useState<{
     badge: string;
     depth: number | null;
   }>(() => ({
-    badge: formatEvilMittensTelemetryBadge(resolveEvilMittensRuntimeConfig()),
+    badge: formatDemonTelemetryBadge(resolveDemonRuntimeConfig()),
     depth: null,
   }));
 
-  // Canlı Koç Levy maçı, sarı yıldırım önizleme, kırmızı lazer & 5 bulmaca ceza modu durumları
+  // Live Evil Coach match, lightning warning, red laser, and 5-puzzle punishment state
   const liveCoachCtrlRef = useRef<LiveCoachController | null>(null);
   const livePreEvalAbortRef = useRef<AbortController | null>(null);
   const liveMoveEvalAbortRef = useRef<AbortController | null>(null);
@@ -544,7 +560,7 @@ export function App() {
         roomCode: onlineMeta.roomCode,
         playerColor: onlineMeta.playerColor,
         playerProfile: {
-          username: activeUser?.displayName ?? 'Misafir',
+          username: activeUser?.displayName ?? 'Guest',
           elo: myElo,
           timeControlId: activeTc.id,
           rated: onlineMeta.rated,
@@ -629,15 +645,15 @@ export function App() {
             opponentType: botMeta.opponentType,
             elo: botMeta.elo,
             playerColor: botMeta.playerColor,
-            evilMittensStyle: botMeta.evilMittensStyle,
+            demonBotStyle: botMeta.demonBotStyle,
           }
         : null,
     [onlineMeta, botMeta]
   );
 
   const isLiveCoachMode = !onlineMeta && botMeta?.opponentType === 'coach';
-  const isEvilMittensMode =
-    !onlineMeta && botMeta?.opponentType === 'evil_mittens';
+  const isDemonBotMode =
+    !onlineMeta && botMeta?.opponentType === 'demon';
   const livePreEvalRef = useRef<PositionEval | null>(null);
   livePreEvalRef.current = livePreEval;
   const botMetaRef = useRef<BotMeta | null>(null);
@@ -646,115 +662,113 @@ export function App() {
   onlineMetaRef.current = onlineMeta;
   const detectedOpeningNameRef = useRef<string | null>(null);
 
-  const triggerEvilMittensTaunt = useCallback(
+  const triggerDemonTaunt = useCallback(
     (
-      event: EvilMittensEvent,
-      sound: 'none' | 'cute' | 'eerie' | 'purr' = 'none'
+      event: DemonBotEvent,
+      sound: 'none' | 'playful' | 'eerie' | 'growl' = 'none'
     ) => {
-      const { pick, nextRecentIds } = pickEvilMittensTaunt(
+      const { pick, nextRecentIds } = pickDemonBotTaunt(
         event,
-        evilMittensRecentTauntsRef.current
+        demonRecentTauntsRef.current
       );
-      evilMittensRecentTauntsRef.current = nextRecentIds;
-      setEvilMittensTaunt({
+      demonRecentTauntsRef.current = nextRecentIds;
+      setDemonTaunt({
         text: pick.text,
         mood: pick.mood,
         event: pick.event,
       });
-      if (sound === 'cute') {
-        playEvilMittensMeow('cute');
+      if (sound === 'playful') {
+        playDemonCackle('playful');
       } else if (sound === 'eerie') {
-        playEvilMittensMeow('eerie');
-      } else if (sound === 'purr') {
-        playEvilMittensPurr();
+        playDemonCackle('eerie');
+      } else if (sound === 'growl') {
+        playDemonGrowl();
       }
     },
     []
   );
 
-  const resetEvilMittensSession = useCallback(
+  const resetDemonSession = useCallback(
     (activate: boolean) => {
-      evilMittensGoodStreakRef.current = 0;
-      evilMittensPrevBotEvalRef.current = null;
-      evilMittensPurrPlayedRef.current = false;
-      evilMittensLowTimeTauntedRef.current = false;
-      setEvilMittensTelemetry({
-        badge: formatEvilMittensTelemetryBadge(
-          resolveEvilMittensRuntimeConfig()
-        ),
+      demonGoodStreakRef.current = 0;
+      demonPrevBotEvalRef.current = null;
+      demonGrowlPlayedRef.current = false;
+      demonLowTimeTauntedRef.current = false;
+      setDemonTelemetry({
+        badge: formatDemonTelemetryBadge(resolveDemonRuntimeConfig()),
         depth: null,
       });
       if (activate) {
-        triggerEvilMittensTaunt('game_start', 'cute');
+        triggerDemonTaunt('game_start', 'playful');
       }
     },
-    [triggerEvilMittensTaunt]
+    [triggerDemonTaunt]
   );
 
-  const handleEvilMittensTelemetry = useCallback(
-    (update: EvilMittensTelemetryUpdate) => {
-      setEvilMittensTelemetry({
-        badge: formatEvilMittensTelemetryBadge(update.runtimeConfig),
+  const handleDemonTelemetry = useCallback(
+    (update: DemonBotTelemetryUpdate) => {
+      setDemonTelemetry({
+        badge: formatDemonTelemetryBadge(update.runtimeConfig),
         depth: update.depth,
       });
     },
     []
   );
 
-  const handleEvilMittensMoveResult = useCallback(
-    (result: EvilMittensMoveResult) => {
-      setEvilMittensTelemetry({
-        badge: formatEvilMittensTelemetryBadge(result.runtimeConfig),
+  const handleDemonMoveResult = useCallback(
+    (result: DemonBotMoveResult) => {
+      setDemonTelemetry({
+        badge: formatDemonTelemetryBadge(result.runtimeConfig),
         depth: result.depth > 0 ? result.depth : null,
       });
 
-      const prevEval = evilMittensPrevBotEvalRef.current;
+      const prevEval = demonPrevBotEvalRef.current;
       let goodStreakTriggered = false;
       if (result.botEvalCp !== null) {
         const delta = evaluatePlayerMoveDelta({
           prevBotEvalCp: prevEval,
           currBotEvalCp: result.botEvalCp,
-          currentGoodStreak: evilMittensGoodStreakRef.current,
+          currentGoodStreak: demonGoodStreakRef.current,
         });
-        evilMittensGoodStreakRef.current = delta.nextGoodStreak;
+        demonGoodStreakRef.current = delta.nextGoodStreak;
         goodStreakTriggered = delta.goodStreakTriggered;
-        evilMittensPrevBotEvalRef.current = result.botEvalCp;
+        demonPrevBotEvalRef.current = result.botEvalCp;
       }
 
       if (result.eventTag === 'underpromotion_mate') {
-        triggerEvilMittensTaunt('underpromotion_mate', 'eerie');
+        triggerDemonTaunt('underpromotion_mate', 'eerie');
         return;
       }
       if (result.eventTag === 'extra_queen') {
-        triggerEvilMittensTaunt('extra_queen', 'eerie');
+        triggerDemonTaunt('extra_queen', 'eerie');
         return;
       }
       if (result.eventTag === 'player_cheap_trick') {
-        triggerEvilMittensTaunt('player_cheap_trick', 'eerie');
+        triggerDemonTaunt('player_cheap_trick', 'eerie');
         return;
       }
       if (result.eventTag === 'player_blunder') {
-        triggerEvilMittensTaunt('player_blunder', 'eerie');
+        triggerDemonTaunt('player_blunder', 'eerie');
         return;
       }
       if (result.eventTag === 'cat_and_mouse') {
-        if (!evilMittensPurrPlayedRef.current) {
-          evilMittensPurrPlayedRef.current = true;
-          triggerEvilMittensTaunt('cat_and_mouse', 'purr');
+        if (!demonGrowlPlayedRef.current) {
+          demonGrowlPlayedRef.current = true;
+          triggerDemonTaunt('cat_and_mouse', 'growl');
         } else {
-          triggerEvilMittensTaunt('cat_and_mouse');
+          triggerDemonTaunt('cat_and_mouse');
         }
         return;
       }
       if (result.eventTag === 'troll_opening') {
-        triggerEvilMittensTaunt('troll_opening');
+        triggerDemonTaunt('troll_opening');
         return;
       }
       if (goodStreakTriggered) {
-        triggerEvilMittensTaunt('player_good_streak');
+        triggerDemonTaunt('player_good_streak');
       }
     },
-    [triggerEvilMittensTaunt]
+    [triggerDemonTaunt]
   );
 
   const clearLiveCoachTimers = useCallback(() => {
@@ -863,7 +877,7 @@ export function App() {
           return;
         }
 
-        const fb = evaluateTurkishCoachFeedback(
+        const fb = evaluateCoachFeedback(
           buildCoachContextFromReviewedMove(
             reviewedMove,
             detectedOpeningNameRef.current
@@ -896,14 +910,23 @@ export function App() {
     autoQueenPromotion: settings.autoQueenPromotion,
     onMoveCommitted: handleMoveCommitted,
     onPlayerMoveCommitted: handlePlayerMoveCommitted,
-    onBotMoveResult: handleEvilMittensMoveResult,
-    onEvilMittensTelemetry: handleEvilMittensTelemetry,
+    onBotMoveResult: handleDemonMoveResult,
+    onDemonBotTelemetry: handleDemonTelemetry,
     onStateChange: handleStateChange,
   });
 
   detectedOpeningNameRef.current = game.detectedOpening?.name ?? null;
 
-  // Koç Levy modundan çıkıldığında veya uygulama kapanırken canlı motoru & korku sesini kapat
+  useEffect(() => {
+    if (!game.isReviewMode) {
+      setReviewTab('moves');
+    } else {
+      setReviewTab(game.viewPly > 0 ? 'moves' : 'overview');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.isReviewMode]);
+
+  // Release live coach engine & horror audio when leaving Evil Coach mode
   useEffect(() => {
     if (!isLiveCoachMode || game.isReviewMode) {
       livePreEvalAbortRef.current?.abort();
@@ -924,7 +947,7 @@ export function App() {
     };
   }, [clearLiveCoachTimers]);
 
-  // Koç Levy canlı maçında sıra oyuncuya geçtiğinde konumu arka planda anında ön-değerlendir
+  // Pre-evaluate position in background when it becomes the player's turn in Live Evil Coach mode
   useEffect(() => {
     if (
       !isLiveCoachMode ||
@@ -1257,74 +1280,73 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [isClockRunning, game.liveTurn, game.handleTimeout]);
 
-  // Evil Mittens: oyuncunun süresi 20 saniyenin altına düştüğünde özel replik tetikle
+  // 200 Elo Demon: low-time taunt when player drops below 20s
   useEffect(() => {
     if (
-      !isEvilMittensMode ||
+      !isDemonBotMode ||
       !botMeta ||
       game.gameResult.status !== 'playing' ||
       game.isReviewMode ||
       !clocks ||
-      evilMittensLowTimeTauntedRef.current
+      demonLowTimeTauntedRef.current
     ) {
       return;
     }
     const playerRemaining = clocks[botMeta.playerColor];
     if (playerRemaining > 0 && playerRemaining < 20_000) {
-      evilMittensLowTimeTauntedRef.current = true;
-      triggerEvilMittensTaunt('player_low_time');
+      demonLowTimeTauntedRef.current = true;
+      triggerDemonTaunt('player_low_time');
     }
   }, [
-    isEvilMittensMode,
+    isDemonBotMode,
     botMeta,
     game.gameResult.status,
     game.isReviewMode,
     clocks,
-    triggerEvilMittensTaunt,
+    triggerDemonTaunt,
   ]);
 
-  // Evil Mittens: maç sonu olay replikleri (mat, pes, beraberlik, şok yenilgi)
+  // 200 Elo Demon: end-of-game event taunts
   useEffect(() => {
-    if (!isEvilMittensMode || !botMeta || game.gameResult.status !== 'finished') {
+    if (!isDemonBotMode || !botMeta || game.gameResult.status !== 'finished') {
       return;
     }
-    if (evilMittensEndTauntedSessionRef.current === gameSessionId) {
+    if (demonEndTauntedSessionRef.current === gameSessionId) {
       return;
     }
-    evilMittensEndTauntedSessionRef.current = gameSessionId;
+    demonEndTauntedSessionRef.current = gameSessionId;
 
     if (
       game.gameResult.reason === 'resignation' &&
       game.gameResult.winner !== botMeta.playerColor
     ) {
-      triggerEvilMittensTaunt('player_resign', 'eerie');
+      triggerDemonTaunt('player_resign', 'eerie');
       return;
     }
     if (game.gameResult.winner === 'draw') {
-      triggerEvilMittensTaunt('player_draw');
+      triggerDemonTaunt('player_draw');
       return;
     }
     if (game.gameResult.winner === botMeta.playerColor) {
-      triggerEvilMittensTaunt('player_win');
+      triggerDemonTaunt('player_win');
       return;
     }
-    // Final Şov (at/fil terfisiyle mat) repliği az önce tetiklendiyse onu ezme
-    setEvilMittensTaunt((prev) => {
+    setDemonTaunt((prev) => {
       if (prev.event === 'underpromotion_mate') return prev;
-      const { pick, nextRecentIds } = pickEvilMittensTaunt(
+      const { pick, nextRecentIds } = pickDemonBotTaunt(
         'bot_win',
-        evilMittensRecentTauntsRef.current
+        demonRecentTauntsRef.current
       );
-      evilMittensRecentTauntsRef.current = nextRecentIds;
-      playEvilMittensMeow('eerie');
+      demonRecentTauntsRef.current = nextRecentIds;
+      playDemonCackle('eerie');
       return { text: pick.text, mood: pick.mood, event: pick.event };
     });
   }, [
-    isEvilMittensMode,
+    isDemonBotMode,
     botMeta,
     game.gameResult,
     gameSessionId,
-    triggerEvilMittensTaunt,
+    triggerDemonTaunt,
   ]);
 
   // Oyun bittiğinde giriş yapmış kullanıcının ELO ve maç geçmişini güncelle
@@ -1360,19 +1382,19 @@ export function App() {
           : 'loss';
 
     const opponentName = isOnline
-      ? (opponentProfile?.username ?? 'Online Rakip')
+      ? (opponentProfile?.username ?? 'Online Opponent')
       : isBot && botMeta
-        ? botMeta.opponentType === 'evil_mittens'
-          ? 'Evil Mittens (1)'
+        ? botMeta.opponentType === 'demon'
+          ? '200 Elo Demon'
           : botMeta.opponentType === 'coach'
-            ? `Koç Levy (${botMeta.elo})`
+            ? `Evil Coach (${botMeta.elo})`
             : `Bot (${botMeta.elo})`
-        : 'Yerel Rakip';
+        : 'Local Opponent';
     const opponentElo = isOnline
       ? (opponentProfile?.elo ?? DEFAULT_ELO)
       : isBot && botMeta
-        ? botMeta.opponentType === 'evil_mittens'
-          ? 1
+        ? botMeta.opponentType === 'demon'
+          ? 200
           : botMeta.elo
         : undefined;
 
@@ -1516,12 +1538,12 @@ export function App() {
       setLastEloDelta(null);
       setGameMetadata(null);
       setGameSessionId((n) => n + 1);
-      if (botMeta?.opponentType === 'evil_mittens') {
-        resetEvilMittensSession(true);
+      if (botMeta?.opponentType === 'demon') {
+        resetDemonSession(true);
       }
       game.hydrateGame([], null);
     },
-    [botMeta?.opponentType, game, resetClocksFor, resetEvilMittensSession]
+    [botMeta?.opponentType, game, resetClocksFor, resetDemonSession]
   );
 
   const switchToLocalMode = useCallback(() => {
@@ -1533,7 +1555,7 @@ export function App() {
     }
     setBotMeta(null);
     resetLiveCoachSession(null);
-    resetEvilMittensSession(false);
+    resetDemonSession(false);
     setGameMetadata(null);
     setLastEloDelta(null);
     setBoardFlipped(false);
@@ -1552,7 +1574,7 @@ export function App() {
     supabaseConfigError,
     resetClocksFor,
     resetLiveCoachSession,
-    resetEvilMittensSession,
+    resetDemonSession,
     timeControlId,
   ]);
 
@@ -1574,11 +1596,11 @@ export function App() {
       elo: preferredBotElo,
       sideChoice: preserveCustomFen ? playerColor : preferredBotSide,
       playerColor,
-      evilMittensStyle: preferredEvilMittensStyle,
+      demonBotStyle: preferredDemonStyle,
     };
     setBotMeta(nextMeta);
     resetLiveCoachSession(nextMeta);
-    resetEvilMittensSession(nextMeta.opponentType === 'evil_mittens');
+    resetDemonSession(nextMeta.opponentType === 'demon');
     setGameMetadata(null);
     setLastEloDelta(null);
     setBoardFlipped(false);
@@ -1592,12 +1614,12 @@ export function App() {
     game,
     onlineMeta,
     preferredBotOpponent,
-    preferredEvilMittensStyle,
+    preferredDemonStyle,
     preferredBotElo,
     preferredBotSide,
     resetClocksFor,
     resetLiveCoachSession,
-    resetEvilMittensSession,
+    resetDemonSession,
     timeControlId,
   ]);
 
@@ -1606,8 +1628,8 @@ export function App() {
       setPreferredBotOpponent(opponentType);
       const sideChoice = botMeta?.sideChoice ?? preferredBotSide;
       const elo = botMeta?.elo ?? preferredBotElo;
-      const evilMittensStyle =
-        botMeta?.evilMittensStyle ?? preferredEvilMittensStyle;
+      const demonBotStyle =
+        botMeta?.demonBotStyle ?? preferredDemonStyle;
       const preserveCustomFen =
         game.startFen !== START_FEN && game.moves.length === 0;
       const playerColor = preserveCustomFen
@@ -1618,11 +1640,11 @@ export function App() {
         elo,
         sideChoice,
         playerColor,
-        evilMittensStyle,
+        demonBotStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
-      resetEvilMittensSession(opponentType === 'evil_mittens');
+      resetDemonSession(opponentType === 'demon');
       setGameMetadata(null);
       setLastEloDelta(null);
       setGameSessionId((n) => n + 1);
@@ -1636,21 +1658,21 @@ export function App() {
       game,
       preferredBotElo,
       preferredBotSide,
-      preferredEvilMittensStyle,
+      preferredDemonStyle,
       resetClocksFor,
       resetLiveCoachSession,
-      resetEvilMittensSession,
+      resetDemonSession,
       timeControlId,
     ]
   );
 
-  // Evil Mittens oyun tarzı yalnızca maç başlamadan önce (moves.length === 0) değiştirilebilir
-  const handleChangeEvilMittensStyle = useCallback(
-    (style: EvilMittensPlayStyle) => {
+  // 200 Elo Demon playstyle is locked once the first move is played
+  const handleChangeDemonBotStyle = useCallback(
+    (style: DemonBotPlayStyle) => {
       if (game.moves.length > 0) return;
-      setPreferredEvilMittensStyle(style);
+      setPreferredDemonStyle(style);
       setBotMeta((prev) =>
-        prev ? { ...prev, evilMittensStyle: style } : prev
+        prev ? { ...prev, demonBotStyle: style } : prev
       );
     },
     [game.moves.length]
@@ -1661,14 +1683,14 @@ export function App() {
       setPreferredBotElo(elo);
       const opponentType = botMeta?.opponentType ?? preferredBotOpponent;
       const sideChoice = botMeta?.sideChoice ?? preferredBotSide;
-      const evilMittensStyle =
-        botMeta?.evilMittensStyle ?? preferredEvilMittensStyle;
+      const demonBotStyle =
+        botMeta?.demonBotStyle ?? preferredDemonStyle;
       const nextMeta: BotMeta = {
         opponentType,
         elo,
         sideChoice,
         playerColor: resolveBotPlayerColor(sideChoice),
-        evilMittensStyle,
+        demonBotStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
@@ -1683,7 +1705,7 @@ export function App() {
       game,
       preferredBotOpponent,
       preferredBotSide,
-      preferredEvilMittensStyle,
+      preferredDemonStyle,
       resetClocksFor,
       resetLiveCoachSession,
       timeControlId,
@@ -1695,18 +1717,18 @@ export function App() {
       setPreferredBotSide(sideChoice);
       const opponentType = botMeta?.opponentType ?? preferredBotOpponent;
       const elo = botMeta?.elo ?? preferredBotElo;
-      const evilMittensStyle =
-        botMeta?.evilMittensStyle ?? preferredEvilMittensStyle;
+      const demonBotStyle =
+        botMeta?.demonBotStyle ?? preferredDemonStyle;
       const nextMeta: BotMeta = {
         opponentType,
         elo,
         sideChoice,
         playerColor: resolveBotPlayerColor(sideChoice),
-        evilMittensStyle,
+        demonBotStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
-      resetEvilMittensSession(opponentType === 'evil_mittens');
+      resetDemonSession(opponentType === 'demon');
       setGameMetadata(null);
       setLastEloDelta(null);
       setGameSessionId((n) => n + 1);
@@ -1718,10 +1740,10 @@ export function App() {
       game,
       preferredBotOpponent,
       preferredBotElo,
-      preferredEvilMittensStyle,
+      preferredDemonStyle,
       resetClocksFor,
       resetLiveCoachSession,
-      resetEvilMittensSession,
+      resetDemonSession,
       timeControlId,
     ]
   );
@@ -1735,23 +1757,23 @@ export function App() {
       const nextMeta: BotMeta = {
         ...botMeta,
         playerColor: resolveBotPlayerColor(botMeta.sideChoice),
-        evilMittensStyle: preferredEvilMittensStyle,
+        demonBotStyle: preferredDemonStyle,
       };
       setBotMeta(nextMeta);
       resetLiveCoachSession(nextMeta);
-      resetEvilMittensSession(nextMeta.opponentType === 'evil_mittens');
+      resetDemonSession(nextMeta.opponentType === 'demon');
     } else {
       resetLiveCoachSession(null);
-      resetEvilMittensSession(false);
+      resetDemonSession(false);
     }
     game.handleNewGame();
   }, [
     botMeta,
     game,
-    preferredEvilMittensStyle,
+    preferredDemonStyle,
     resetClocksFor,
     resetLiveCoachSession,
-    resetEvilMittensSession,
+    resetDemonSession,
     timeControlId,
   ]);
 
@@ -1768,22 +1790,22 @@ export function App() {
       setRagePreviewReason(null);
       prevRagePreviewRef.current = null;
     }
-    if (isEvilMittensMode && prevLen > 0) {
-      evilMittensPrevBotEvalRef.current = null;
-      triggerEvilMittensTaunt('player_takeback');
+    if (isDemonBotMode && prevLen > 0) {
+      demonPrevBotEvalRef.current = null;
+      triggerDemonTaunt('player_takeback');
     }
-  }, [game, isLiveCoachMode, isEvilMittensMode, botMeta, triggerEvilMittensTaunt]);
+  }, [game, isLiveCoachMode, isDemonBotMode, botMeta, triggerDemonTaunt]);
 
   const handleRequestHint = useCallback(() => {
     if (
-      isEvilMittensMode &&
+      isDemonBotMode &&
       game.gameResult.status === 'playing' &&
       !game.isReviewMode
     ) {
-      triggerEvilMittensTaunt('player_hint_used');
+      triggerDemonTaunt('player_hint_used');
     }
     void game.requestHint();
-  }, [game, isEvilMittensMode, triggerEvilMittensTaunt]);
+  }, [game, isDemonBotMode, triggerDemonTaunt]);
 
   const handleCreateRoom = useCallback(() => {
     setActiveView('play');
@@ -1923,7 +1945,7 @@ export function App() {
   const handleSendChat = useCallback(
     (text: string) => {
       if (!(transport instanceof SupabaseGameTransport)) return;
-      const senderName = user?.displayName ?? 'Misafir';
+      const senderName = user?.displayName ?? 'Guest';
       void transport.sendChatMessage(senderName, text).then((msg) => {
         if (msg) {
           setChatMessages((prev) => [...prev.slice(-49), msg]);
@@ -1933,12 +1955,54 @@ export function App() {
     [transport, user?.displayName]
   );
 
-  // PGN / Chess.com / Geçmiş Maç yükleme işleyicisi
+  const handleStartHubBotMatch = useCallback(
+    (req: HubBotMatchRequest) => {
+      if (onlineMeta) {
+        clearOnlineSession();
+        setOnlineMeta(null);
+        setConnectionError(null);
+      }
+      setPreferredBotOpponent(req.opponentType);
+      setPreferredBotElo(req.elo);
+      setPreferredBotSide(req.sideChoice);
+      setPreferredDemonStyle(req.demonBotStyle);
+      setTimeControlId(req.timeControlId);
+
+      const playerColor = resolveBotPlayerColor(req.sideChoice);
+      const nextMeta: BotMeta = {
+        opponentType: req.opponentType,
+        elo: req.elo,
+        sideChoice: req.sideChoice,
+        playerColor,
+        demonBotStyle: req.demonBotStyle,
+      };
+      setBotMeta(nextMeta);
+      resetLiveCoachSession(nextMeta);
+      resetDemonSession(req.opponentType === 'demon');
+      setGameMetadata(null);
+      setLastEloDelta(null);
+      setBoardFlipped(false);
+      setGameSessionId((n) => n + 1);
+      resetClocksFor(req.timeControlId);
+      game.hydrateGame([], null);
+      setActiveView('play');
+    },
+    [
+      game,
+      onlineMeta,
+      resetClocksFor,
+      resetDemonSession,
+      resetLiveCoachSession,
+    ]
+  );
+
+  // PGN / Chess.com / Lichess / History loader
   const handleLoadExternalGame = useCallback(
     (
       parsed: ParsedPgnGame,
       perspective: PieceColor = 'w',
-      autoReview = false
+      autoReview = false,
+      depthOverride?: SingleReviewDepth
     ) => {
       setActiveView('play');
       if (onlineMeta) {
@@ -1947,6 +2011,8 @@ export function App() {
         setConnectionError(null);
       }
       setBotMeta(null);
+      resetLiveCoachSession(null);
+      resetDemonSession(false);
       setClocks(null);
       setLastEloDelta(null);
       setGameMetadata(parsed.metadata);
@@ -1959,10 +2025,10 @@ export function App() {
         parsed.headerOverrideEnd
       );
       if (autoReview && parsed.moves.length > 0) {
-        void game.startReview(parsed.moves);
+        void game.startReview(parsed.moves, depthOverride);
       }
     },
-    [game, onlineMeta]
+    [game, onlineMeta, resetDemonSession, resetLiveCoachSession]
   );
 
   const handleImportFen = useCallback(
@@ -1976,7 +2042,7 @@ export function App() {
       setBotMeta(null);
       setClocks(null);
       setLastEloDelta(null);
-      setGameMetadata({ source: 'pgn', event: 'Özel FEN Konumu' });
+      setGameMetadata({ source: 'pgn', event: 'Custom FEN Position' });
       setBoardFlipped(getTurn(fen) === 'b');
       setGameSessionId((n) => n + 1);
       game.hydrateGame([], null, fen, null);
@@ -2158,8 +2224,7 @@ export function App() {
   const topColor: PieceColor = boardOrientation === 'w' ? 'b' : 'w';
   const bottomColor: PieceColor = boardOrientation === 'w' ? 'w' : 'b';
 
-  // Canlı Koç Levy görünür ruh hali & yorum önceliği:
-  // 1) Kırmızı Lazer / Blunder Sorusu -> 2) Taş Dokunma Sarı Yıldırım Önizleme -> 3) Son Hamle Yorumu -> 4) Karşılama
+  // Live Evil Coach mood & feedback priority
   const displayedLiveCoachFeedback: CoachFeedback | null = useMemo(() => {
     if (!isLiveCoachMode || !botMeta) return null;
     if (blunderFlow.stage !== 'idle' && blunderFlow.reason) {
@@ -2200,7 +2265,7 @@ export function App() {
       return null;
     }
     if (!liveActiveReviewedMove) return null;
-    // Son 2 yarım-hamle içindeyse (oyuncu oynadıktan sonra Levy cevap verse bile) rozeti tahtada göster
+    // Show the badge for the last 2 plies (even after the coach responds)
     const plyDiff = game.viewPly - liveActiveReviewedMove.ply;
     if (plyDiff < 0 || plyDiff > 1) return null;
     return {
@@ -2217,9 +2282,13 @@ export function App() {
   ]);
 
   const getPlayerStripProps = (color: PieceColor) => {
-    const base = color === 'w' ? 'Beyaz' : 'Siyah';
+    const base = color === 'w' ? 'White' : 'Black';
 
-    if (gameMetadata?.source === 'chesscom' || gameMetadata?.source === 'pgn') {
+    if (
+      gameMetadata?.source === 'chesscom' ||
+      gameMetadata?.source === 'lichess' ||
+      gameMetadata?.source === 'pgn'
+    ) {
       return {
         label:
           color === 'w'
@@ -2230,7 +2299,7 @@ export function App() {
           color === 'w' ? gameMetadata.whiteTitle : gameMetadata.blackTitle,
         eloDelta: null,
         coachMood: null as CoachMood | null,
-        evilMittensMood: null as EvilMittensMood | null,
+        demonBotMood: null as DemonBotMood | null,
       };
     }
 
@@ -2238,19 +2307,19 @@ export function App() {
       const isMe = onlineMeta.playerColor === color;
       if (isMe) {
         return {
-          label: `${user?.displayName ?? base} (Sen)`,
+          label: `${user?.displayName ?? base} (You)`,
           rating: user ? user.ratings[tcConfig.category] : DEFAULT_ELO,
           eloDelta: lastEloDelta,
           coachMood: null as CoachMood | null,
-          evilMittensMood: null as EvilMittensMood | null,
+          demonBotMood: null as DemonBotMood | null,
         };
       }
       return {
-        label: opponentProfile?.username ?? `${base} (Rakip)`,
+        label: opponentProfile?.username ?? `${base} (Opponent)`,
         rating: opponentProfile?.elo,
         eloDelta: null,
         coachMood: null as CoachMood | null,
-        evilMittensMood: null as EvilMittensMood | null,
+        demonBotMood: null as DemonBotMood | null,
       };
     }
 
@@ -2258,41 +2327,41 @@ export function App() {
       const isMe = botMeta.playerColor === color;
       if (isMe) {
         return {
-          label: `${user?.displayName ?? base} (Sen)`,
+          label: `${user?.displayName ?? base} (You)`,
           rating: user ? user.ratings[tcConfig.category] : undefined,
           eloDelta: null,
           coachMood: null as CoachMood | null,
-          evilMittensMood: null as EvilMittensMood | null,
+          demonBotMood: null as DemonBotMood | null,
         };
       }
-      if (botMeta.opponentType === 'evil_mittens') {
+      if (botMeta.opponentType === 'demon') {
         return {
-          label: 'Evil Mittens',
-          rating: 1,
+          label: '200 Elo Demon',
+          rating: 200,
           title: undefined,
           eloDelta: null,
           coachMood: null as CoachMood | null,
-          evilMittensMood: evilMittensTaunt.mood,
+          demonBotMood: demonTaunt.mood,
         };
       }
       const isCoach = botMeta.opponentType === 'coach';
       return {
-        label: isCoach ? 'Koç Levy' : 'Bot',
+        label: isCoach ? 'Evil Coach' : 'Engine Bot',
         rating: botMeta.elo,
-        title: isCoach ? 'IM' : undefined,
+        title: isCoach ? 'COACH' : undefined,
         eloDelta: null,
         coachMood: isCoach ? (liveCoachMood ?? 'welcome') : null,
-        evilMittensMood: null as EvilMittensMood | null,
+        demonBotMood: null as DemonBotMood | null,
       };
     }
 
     return {
-      label: color === 'w' && user ? `${user.displayName} (Beyaz)` : base,
+      label: color === 'w' && user ? `${user.displayName} (White)` : base,
       rating:
         color === 'w' && user ? user.ratings[tcConfig.category] : undefined,
       eloDelta: null,
       coachMood: null as CoachMood | null,
-      evilMittensMood: null as EvilMittensMood | null,
+      demonBotMood: null as DemonBotMood | null,
     };
   };
 
@@ -2316,19 +2385,19 @@ export function App() {
           sideChoice: botMeta.sideChoice,
           playerColor: botMeta.playerColor,
           thinking: game.botThinking,
-          evilMittensStyle: botMeta.evilMittensStyle,
+          demonBotStyle: botMeta.demonBotStyle,
         }
       : null;
 
-  const evilMittensPanelInfo: EvilMittensPanelInfo | null =
-    isEvilMittensMode && botMeta
+  const demonBotPanelInfo: DemonBotPanelInfo | null =
+    isDemonBotMode && botMeta
       ? {
-          mood: evilMittensTaunt.mood,
-          tauntText: evilMittensTaunt.text,
-          playStyle: botMeta.evilMittensStyle,
-          telemetryBadge: evilMittensTelemetry.badge,
-          searchDepth: evilMittensTelemetry.depth,
-          initializing: game.botThinking && evilMittensTelemetry.depth === null,
+          mood: demonTaunt.mood,
+          tauntText: demonTaunt.text,
+          playStyle: botMeta.demonBotStyle,
+          telemetryBadge: demonTelemetry.badge,
+          searchDepth: demonTelemetry.depth,
+          initializing: game.botThinking && demonTelemetry.depth === null,
         }
       : null;
 
@@ -2355,24 +2424,24 @@ export function App() {
 
   const currentExportPgn = useMemo(() => {
     const botHeaders: Partial<GameMetadata> =
-      !gameMetadata && isEvilMittensMode && botMeta
+      !gameMetadata && isDemonBotMode && botMeta
         ? {
             whiteName:
               botMeta.playerColor === 'w'
-                ? (user?.displayName ?? 'Oyuncu')
-                : 'Evil Mittens',
+                ? (user?.displayName ?? 'Player')
+                : '200 Elo Demon',
             blackName:
               botMeta.playerColor === 'b'
-                ? (user?.displayName ?? 'Oyuncu')
-                : 'Evil Mittens',
+                ? (user?.displayName ?? 'Player')
+                : '200 Elo Demon',
             whiteElo:
               botMeta.playerColor === 'w'
                 ? user?.ratings[tcConfig.category]
-                : 1,
+                : 200,
             blackElo:
               botMeta.playerColor === 'b'
                 ? user?.ratings[tcConfig.category]
-                : 1,
+                : 200,
           }
         : {};
     return exportGameToPgn(
@@ -2390,7 +2459,7 @@ export function App() {
   }, [
     game.moves,
     gameMetadata,
-    isEvilMittensMode,
+    isDemonBotMode,
     botMeta,
     user,
     tcConfig.category,
@@ -2420,6 +2489,51 @@ export function App() {
   const bottomProps = getPlayerStripProps(bottomColor);
   const whiteProps = getPlayerStripProps('w');
   const blackProps = getPlayerStripProps('b');
+
+  const openingBannerText = game.detectedOpening
+    ? `${game.detectedOpening.eco} · ${game.detectedOpening.name}`
+    : gameMetadata?.opening
+      ? `${gameMetadata.eco ? `${gameMetadata.eco} · ` : ''}${gameMetadata.opening}`
+      : null;
+
+  const singleGameReceiptData = useMemo(() => {
+    if (!receiptModalOpen || !game.reviewResult) return null;
+    const isWhite = receiptSide === 'w';
+    return generateSingleGameRoast({
+      review: game.reviewResult,
+      side: receiptSide,
+      playerName: isWhite ? whiteProps.label : blackProps.label,
+      opponentName: isWhite ? blackProps.label : whiteProps.label,
+      actualElo: isWhite ? whiteProps.rating : blackProps.rating,
+      openingName: openingBannerText,
+    });
+  }, [
+    receiptModalOpen,
+    game.reviewResult,
+    receiptSide,
+    whiteProps.label,
+    whiteProps.rating,
+    blackProps.label,
+    blackProps.rating,
+    openingBannerText,
+  ]);
+
+  const showStandaloneReviewCoach =
+    activeView === 'play' &&
+    !punishment.active &&
+    game.isReviewMode &&
+    Boolean(game.reviewResult);
+  const showStandaloneLiveCoach =
+    activeView === 'play' &&
+    !punishment.active &&
+    !game.isReviewMode &&
+    isLiveCoachMode;
+  const showStandaloneDemonCard =
+    activeView === 'play' &&
+    !punishment.active &&
+    !game.isReviewMode &&
+    isDemonBotMode &&
+    Boolean(demonBotPanelInfo);
 
   const boardInteractive =
     game.interactive &&
@@ -2472,7 +2586,23 @@ export function App() {
           }}
         />
 
-        <main className={`workspace${showEvalBar ? '' : ' no-eval'}`}>
+        {activeView === 'hub' && !punishment.active ? (
+          <main className="hub-main">
+            <HomeHub
+              defaultChessComUsername={user?.chessComUsername}
+              reviewDepth={game.reviewDepth}
+              initialBotOpponent={preferredBotOpponent}
+              initialBotElo={preferredBotElo}
+              initialBotSide={preferredBotSide}
+              initialTimeControl={timeControlId}
+              initialDemonStyle={preferredDemonStyle}
+              onSelectReviewDepth={game.selectReviewDepth}
+              onLoadExternalGame={handleLoadExternalGame}
+              onStartBotMatch={handleStartHubBotMatch}
+            />
+          </main>
+        ) : (
+          <main className={`workspace${showEvalBar ? '' : ' no-eval'}`}>
           {showEvalBar && (
             <EvalBar
               evaluation={game.activeEvaluation}
@@ -2480,13 +2610,13 @@ export function App() {
             />
           )}
 
-          <section className="board-column" aria-label="Satranç alanı">
+          <section className="board-column" aria-label="Chess board area">
             {punishment.active && activePunishmentPuzzle ? (
               <>
                 <CapturedBar
-                  label="Koç Levy (Ceza Sınavı)"
+                  label="Evil Coach (Punishment Trial)"
                   color={topColor}
-                  title="IM"
+                  title="COACH"
                   coachMood="rage_lightning"
                   isTurn={punishmentTurn === topColor}
                   capturedPieces={
@@ -2516,7 +2646,7 @@ export function App() {
                 />
 
                 <CapturedBar
-                  label={`${user?.displayName ?? 'Sen'} — Bulmaca ${punishment.index + 1}/${punishment.puzzles.length}`}
+                  label={`${user?.displayName ?? 'You'} — Puzzle ${punishment.index + 1}/${punishment.puzzles.length}`}
                   color={bottomColor}
                   isTurn={punishmentTurn === bottomColor}
                   capturedPieces={
@@ -2540,7 +2670,7 @@ export function App() {
                   title={topProps.title}
                   eloDelta={topProps.eloDelta}
                   coachMood={topProps.coachMood}
-                  evilMittensMood={topProps.evilMittensMood}
+                  demonBotMood={topProps.demonBotMood}
                   clockMs={clocks ? clocks[topColor] : null}
                   isTurn={
                     game.gameResult.status === 'playing' &&
@@ -2597,7 +2727,7 @@ export function App() {
                   title={bottomProps.title}
                   eloDelta={bottomProps.eloDelta}
                   coachMood={bottomProps.coachMood}
-                  evilMittensMood={bottomProps.evilMittensMood}
+                  demonBotMood={bottomProps.demonBotMood}
                   clockMs={clocks ? clocks[bottomColor] : null}
                   isTurn={
                     game.gameResult.status === 'playing' &&
@@ -2615,19 +2745,19 @@ export function App() {
                   }
                 />
 
-                {/* Mobil / Tablet Ergonomik Hamle Gezinme Çubuğu — tahtanın hemen altında */}
+                {/* Mobile / Tablet ergonomic move navigation bar */}
                 <div
                   className="mobile-move-dock"
                   role="group"
-                  aria-label="Hızlı hamle gezinme"
+                  aria-label="Quick move navigation"
                 >
                   <button
                     type="button"
                     className="btn btn-nav mobile-nav-btn"
                     onClick={() => game.setViewPly(0)}
                     disabled={game.moves.length === 0 || game.viewPly <= 0}
-                    aria-label="İlk konuma git"
-                    title="Başlangıç"
+                    aria-label="Go to start"
+                    title="Start"
                   >
                     <FirstMoveIcon size={17} />
                   </button>
@@ -2638,8 +2768,8 @@ export function App() {
                       game.setViewPly(Math.max(0, game.viewPly - 1))
                     }
                     disabled={game.moves.length === 0 || game.viewPly <= 0}
-                    aria-label="Önceki hamle"
-                    title="Önceki hamle"
+                    aria-label="Previous move"
+                    title="Previous move"
                   >
                     <PrevMoveIcon size={19} />
                   </button>
@@ -2655,8 +2785,8 @@ export function App() {
                       game.moves.length === 0 ||
                       game.viewPly >= game.moves.length
                     }
-                    aria-label="Sonraki hamle"
-                    title="Sonraki hamle"
+                    aria-label="Next move"
+                    title="Next move"
                   >
                     <NextMoveIcon size={19} />
                   </button>
@@ -2668,8 +2798,8 @@ export function App() {
                       game.moves.length === 0 ||
                       game.viewPly >= game.moves.length
                     }
-                    aria-label="Son hamleye git"
-                    title="Son hamle"
+                    aria-label="Go to last move"
+                    title="Last move"
                   >
                     <LastMoveIcon size={17} />
                   </button>
@@ -2677,8 +2807,8 @@ export function App() {
                     type="button"
                     className="btn btn-nav mobile-nav-btn"
                     onClick={() => setBoardFlipped((v) => !v)}
-                    aria-label="Tahtayı çevir"
-                    title="Tahtayı çevir"
+                    aria-label="Flip board"
+                    title="Flip board"
                   >
                     <FlipIcon size={16} />
                   </button>
@@ -2687,7 +2817,7 @@ export function App() {
             ) : (
               <>
                 <CapturedBar
-                  label={topColor === 'w' ? 'Beyaz' : 'Siyah'}
+                  label={topColor === 'w' ? 'White' : 'Black'}
                   color={topColor}
                   isTurn={puzzleStatus !== 'solved' && puzzleTurn === topColor}
                   capturedPieces={
@@ -2720,10 +2850,10 @@ export function App() {
                 <CapturedBar
                   label={
                     bottomColor === puzzlePlayerColor
-                      ? `${user?.displayName ?? 'Sen'} (${bottomColor === 'w' ? 'Beyaz' : 'Siyah'})`
+                      ? `${user?.displayName ?? 'You'} (${bottomColor === 'w' ? 'White' : 'Black'})`
                       : bottomColor === 'w'
-                        ? 'Beyaz'
-                        : 'Siyah'
+                        ? 'White'
+                        : 'Black'
                   }
                   color={bottomColor}
                   rating={
@@ -2749,92 +2879,146 @@ export function App() {
             )}
           </section>
 
-          {activeView === 'play' || punishment.active ? (
-            <SidePanel
-              gameMode={gameMode}
-              supabaseConfigured={supabaseConfigured}
-              envWarning={envWarning}
-              onlineRoom={onlineRoomInfo}
-              botInfo={botPanelInfo}
-              evilMittensInfo={evilMittensPanelInfo}
-              timeControlId={timeControlId}
-              onlineRated={onlineRated}
-              gameMetadata={gameMetadata}
-              detectedOpening={game.detectedOpening}
-              whiteName={whiteProps.label}
-              blackName={blackProps.label}
-              turn={game.liveTurn}
-              resignSide={game.resignSide}
-              gameResult={game.gameResult}
-              moves={game.moves}
-              activePly={game.viewPly}
-              isReviewMode={game.isReviewMode}
-              reviewDepth={game.reviewDepth}
-              reviewProgress={game.reviewProgress}
-              reviewResult={game.reviewResult}
-              activeReviewedMove={game.activeReviewedMove}
-              coachFeedback={game.coachFeedback}
-              liveReviewedMoves={isLiveCoachMode ? liveReviewedMoves : null}
-              liveActiveReviewedMove={
-                isLiveCoachMode ? liveActiveReviewedMove : null
-              }
-              liveCoachFeedback={displayedLiveCoachFeedback}
-              liveCoachEvaluating={liveCoachEvaluating}
-              blunderPrompt={blunderPromptActions}
-              punishmentPanel={punishmentPanelInfo}
-              hintLoading={game.hintLoading}
-              incomingDrawOffer={incomingDrawOffer}
-              outgoingDrawOffer={outgoingDrawOffer}
-              incomingRematchOffer={incomingRematchOffer}
-              outgoingRematchOffer={outgoingRematchOffer}
-              chatMessages={chatMessages}
-              onChangeTimeControl={handleChangeTimeControl}
-              onToggleOnlineRated={() => setOnlineRated((v) => !v)}
-              onSelectLocalMode={switchToLocalMode}
-              onSelectBotMode={switchToBotMode}
-              onChangeBotOpponentType={handleChangeBotOpponentType}
-              onChangeEvilMittensStyle={handleChangeEvilMittensStyle}
-              onChangeBotElo={handleChangeBotElo}
-              onChangeBotSide={handleChangeBotSide}
-              onCreateRoom={handleCreateRoom}
-              onJoinRoom={handleJoinRoom}
-              onRetryConnection={handleRetryConnection}
-              onLeaveRoom={switchToLocalMode}
-              onSelectPly={game.setViewPly}
-              onSelectReviewDepth={game.selectReviewDepth}
-              onStartReview={() => void game.startReview()}
-              onCancelReview={game.cancelReview}
-              onTakeback={handleTakebackWithCoach}
-              onRequestHint={handleRequestHint}
-              onOfferDraw={handleOfferDraw}
-              onRespondDraw={handleRespondDraw}
-              onOfferRematch={handleOfferRematch}
-              onAcceptRematch={handleAcceptRematch}
-              onSendChat={handleSendChat}
-              onResign={game.handleResign}
-              onNewGame={handleNewGame}
-              onOpenPgn={() => setPgnModalOpen(true)}
-            />
-          ) : (
-            <PuzzlePanel
-              puzzle={currentPuzzle}
-              puzzleIndex={puzzleIdx}
-              totalPuzzles={CHESS_PUZZLES.length}
-              puzzleElo={user?.ratings.puzzle ?? puzzleGuestElo}
-              puzzleStreak={user?.stats.puzzleStreak ?? puzzleGuestStreak}
-              lastEloDelta={puzzleEloDelta}
-              status={puzzleStatus}
-              showHintText={puzzleShowHintText}
-              turnColor={puzzlePlayerColor}
-              onRequestHint={handlePuzzleHint}
-              onShowSolution={handlePuzzleShowSolution}
-              onRetry={() => loadPuzzleAt(puzzleIdx)}
-              onNextPuzzle={() => loadPuzzleAt(puzzleIdx + 1)}
-              onPrevPuzzle={() => loadPuzzleAt(puzzleIdx - 1)}
-              onBackToPlay={() => setActiveView('play')}
-            />
-          )}
-        </main>
+          <div className="right-column">
+            {/* Standalone Coach / Demon Banner ABOVE (outside) SidePanel */}
+            {showStandaloneReviewCoach && game.reviewResult && (
+              <div
+                className="coach-standalone-shell"
+                data-standalone-coach="true"
+              >
+                <CoachCard
+                  review={game.reviewResult}
+                  activeReviewedMove={
+                    reviewTab === 'overview' ? null : game.activeReviewedMove
+                  }
+                  coachFeedback={
+                    reviewTab === 'overview' ? null : game.coachFeedback
+                  }
+                  openingName={openingBannerText}
+                  variant={reviewTab === 'moves' ? 'review' : 'overview'}
+                />
+              </div>
+            )}
+
+            {showStandaloneLiveCoach && (
+              <div
+                className="coach-standalone-shell"
+                data-standalone-coach="true"
+              >
+                <CoachCard
+                  activeReviewedMove={liveActiveReviewedMove}
+                  coachFeedback={displayedLiveCoachFeedback}
+                  openingName={openingBannerText}
+                  variant="live"
+                  blunderPrompt={blunderPromptActions}
+                  statusPillText={liveCoachEvaluating ? 'Scanning...' : undefined}
+                />
+              </div>
+            )}
+
+            {showStandaloneDemonCard && demonBotPanelInfo && (
+              <div
+                className="coach-standalone-shell coach-standalone-shell--demon"
+                data-standalone-coach="true"
+              >
+                <DemonBotCard
+                  mood={demonBotPanelInfo.mood}
+                  tauntText={demonBotPanelInfo.tauntText}
+                  playStyle={demonBotPanelInfo.playStyle}
+                  thinking={Boolean(botPanelInfo?.thinking)}
+                  initializing={demonBotPanelInfo.initializing}
+                  telemetryBadge={demonBotPanelInfo.telemetryBadge}
+                  searchDepth={demonBotPanelInfo.searchDepth}
+                />
+              </div>
+            )}
+
+            {activeView === 'play' || punishment.active ? (
+              <SidePanel
+                gameMode={gameMode}
+                supabaseConfigured={supabaseConfigured}
+                envWarning={envWarning}
+                onlineRoom={onlineRoomInfo}
+                botInfo={botPanelInfo}
+                timeControlId={timeControlId}
+                onlineRated={onlineRated}
+                gameMetadata={gameMetadata}
+                detectedOpening={game.detectedOpening}
+                whiteName={whiteProps.label}
+                blackName={blackProps.label}
+                turn={game.liveTurn}
+                resignSide={game.resignSide}
+                gameResult={game.gameResult}
+                moves={game.moves}
+                activePly={game.viewPly}
+                isReviewMode={game.isReviewMode}
+                reviewTab={reviewTab}
+                onSelectReviewTab={setReviewTab}
+                reviewDepth={game.reviewDepth}
+                reviewProgress={game.reviewProgress}
+                reviewResult={game.reviewResult}
+                liveReviewedMoves={isLiveCoachMode ? liveReviewedMoves : null}
+                hasBlunderPrompt={Boolean(blunderPromptActions)}
+                punishmentPanel={punishmentPanelInfo}
+                hintLoading={game.hintLoading}
+                incomingDrawOffer={incomingDrawOffer}
+                outgoingDrawOffer={outgoingDrawOffer}
+                incomingRematchOffer={incomingRematchOffer}
+                outgoingRematchOffer={outgoingRematchOffer}
+                chatMessages={chatMessages}
+                onChangeTimeControl={handleChangeTimeControl}
+                onToggleOnlineRated={() => setOnlineRated((v) => !v)}
+                onSelectLocalMode={switchToLocalMode}
+                onSelectBotMode={switchToBotMode}
+                onChangeBotOpponentType={handleChangeBotOpponentType}
+                onChangeDemonBotStyle={handleChangeDemonBotStyle}
+                onChangeBotElo={handleChangeBotElo}
+                onChangeBotSide={handleChangeBotSide}
+                onCreateRoom={handleCreateRoom}
+                onJoinRoom={handleJoinRoom}
+                onRetryConnection={handleRetryConnection}
+                onLeaveRoom={switchToLocalMode}
+                onSelectPly={game.setViewPly}
+                onSelectReviewDepth={game.selectReviewDepth}
+                onStartReview={() => void game.startReview()}
+                onCancelReview={game.cancelReview}
+                onTakeback={handleTakebackWithCoach}
+                onRequestHint={handleRequestHint}
+                onOfferDraw={handleOfferDraw}
+                onRespondDraw={handleRespondDraw}
+                onOfferRematch={handleOfferRematch}
+                onAcceptRematch={handleAcceptRematch}
+                onSendChat={handleSendChat}
+                onResign={game.handleResign}
+                onNewGame={handleNewGame}
+                onOpenPgn={() => setPgnModalOpen(true)}
+                onShareReceipt={() => {
+                  setReceiptSide(boardOrientation);
+                  setReceiptModalOpen(true);
+                }}
+              />
+            ) : (
+              <PuzzlePanel
+                puzzle={currentPuzzle}
+                puzzleIndex={puzzleIdx}
+                totalPuzzles={CHESS_PUZZLES.length}
+                puzzleElo={user?.ratings.puzzle ?? puzzleGuestElo}
+                puzzleStreak={user?.stats.puzzleStreak ?? puzzleGuestStreak}
+                lastEloDelta={puzzleEloDelta}
+                status={puzzleStatus}
+                showHintText={puzzleShowHintText}
+                turnColor={puzzlePlayerColor}
+                onRequestHint={handlePuzzleHint}
+                onShowSolution={handlePuzzleShowSolution}
+                onRetry={() => loadPuzzleAt(puzzleIdx)}
+                onNextPuzzle={() => loadPuzzleAt(puzzleIdx + 1)}
+                onPrevPuzzle={() => loadPuzzleAt(puzzleIdx - 1)}
+                onBackToPlay={() => setActiveView('play')}
+              />
+            )}
+          </div>
+          </main>
+        )}
 
         {/* Kırmızı Göz Lazeri Işını Portalı */}
         <RedLaserOverlay
@@ -2933,6 +3117,22 @@ export function App() {
           onUpdateSettings={handleUpdateSettings}
           onResetSettings={handleResetSettings}
           onChangeColorScheme={setColorScheme}
+        />
+
+        <ReceiptShareModal
+          open={receiptModalOpen}
+          receiptData={singleGameReceiptData}
+          sideSwitcher={
+            game.reviewResult
+              ? {
+                  side: receiptSide,
+                  whiteName: whiteProps.label,
+                  blackName: blackProps.label,
+                  onSelectSide: setReceiptSide,
+                }
+              : null
+          }
+          onClose={() => setReceiptModalOpen(false)}
         />
       </div>
     </PieceStyleContext.Provider>

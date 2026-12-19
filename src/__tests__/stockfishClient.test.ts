@@ -11,8 +11,8 @@ import {
   computeSafeHashMb,
   computeSafeThreadCount,
   detectDeviceEngineCapabilities,
-  formatEvilMittensTelemetryBadge,
-  resolveEvilMittensRuntimeConfig,
+  formatDemonTelemetryBadge,
+  resolveDemonRuntimeConfig,
 } from '../engine/engineCapabilities';
 import { BotEngineController } from '../engine/botPlayer';
 
@@ -223,43 +223,56 @@ describe('Stockfish 19 İstemci Komut Üretimi & Ayrıştırma (stockfishClient.
   });
 });
 
-describe('Cihaz Yetenek Tespiti & Evil Mittens Runtime Çözümleme (engineCapabilities.ts)', () => {
-  it('crossOriginIsolated = false iken lite-single, true iken lite-multi seçer', () => {
+describe('Device Capabilities & 200 Elo Demon Runtime Resolution (engineCapabilities.ts)', () => {
+  it('selects lite-single when crossOriginIsolated is false and lite-multi when true', () => {
     const isolatedCap = detectDeviceEngineCapabilities({
       crossOriginIsolated: true,
       sharedArrayBuffer: true,
+      isRestrictedWebView: false,
       hardwareConcurrency: 8,
       deviceMemoryGb: 16,
       isMobile: false,
     });
-    const multiCfg = resolveEvilMittensRuntimeConfig(isolatedCap);
+    const multiCfg = resolveDemonRuntimeConfig(isolatedCap);
     expect(multiCfg.variant).toBe('lite-multi');
     expect(multiCfg.workerUrl).toBe('/engine/stockfish-19-lite.js');
     expect(multiCfg.multiThreaded).toBe(true);
     expect(multiCfg.threads).toBe(6);
     expect(multiCfg.hashMb).toBe(256);
     expect(multiCfg.ponder).toBe(true);
-    expect(formatEvilMittensTelemetryBadge(multiCfg)).toBe(
-      'SF19 · 6 çekirdek · 256 MB'
+    expect(formatDemonTelemetryBadge(multiCfg)).toBe(
+      'SF19 · 6 cores · 256 MB'
     );
 
     const fallbackCap = detectDeviceEngineCapabilities({
       crossOriginIsolated: false,
       sharedArrayBuffer: false,
+      isRestrictedWebView: false,
       hardwareConcurrency: 8,
       deviceMemoryGb: 16,
       isMobile: false,
     });
-    const singleCfg = resolveEvilMittensRuntimeConfig(fallbackCap);
+    const singleCfg = resolveDemonRuntimeConfig(fallbackCap);
     expect(singleCfg.variant).toBe('lite-single');
     expect(singleCfg.workerUrl).toBe('/engine/stockfish-19-lite-single.js');
     expect(singleCfg.multiThreaded).toBe(false);
     expect(singleCfg.threads).toBe(1);
     expect(singleCfg.hashMb).toBeLessThanOrEqual(128);
     expect(singleCfg.ponder).toBe(false);
-    expect(formatEvilMittensTelemetryBadge(singleCfg)).toBe(
-      'SF19 · Tek çekirdek'
+    expect(formatDemonTelemetryBadge(singleCfg)).toBe(
+      'SF19 · Single-thread'
     );
+
+    // Restricted mobile WebView (Instagram/TikTok) always falls back to lite-single
+    const webViewCap = detectDeviceEngineCapabilities({
+      crossOriginIsolated: true,
+      sharedArrayBuffer: true,
+      isRestrictedWebView: true,
+      hardwareConcurrency: 8,
+      deviceMemoryGb: 8,
+      isMobile: true,
+    });
+    expect(resolveDemonRuntimeConfig(webViewCap).variant).toBe('lite-single');
   });
 
   it('düşük RAM ve mobil cihazlarda Hash değerini sınırlar ve ana UI için en az 1 çekirdek boş bırakır', () => {
@@ -285,7 +298,7 @@ describe('Cihaz Yetenek Tespiti & Evil Mittens Runtime Çözümleme (engineCapab
     MockMultiThreadWorker.failOnUrls.add('/engine/stockfish-19-lite.js');
 
     const ctrl = new BotEngineController();
-    const res = await ctrl.selectEvilMittensMove({
+    const res = await ctrl.selectDemonBotMove({
       startFen: START_FEN,
       fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
       uciMoves: ['e2e4'],

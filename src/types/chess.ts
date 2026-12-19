@@ -54,7 +54,7 @@ export type GameResult =
 export interface MaterialSummary {
   capturedByWhite: PieceType[];
   capturedByBlack: PieceType[];
-  /** Pozitifse Beyaz önde, negatifse Siyah önde */
+  /** Positive = White ahead, negative = Black ahead */
   whiteAdvantage: number;
 }
 
@@ -73,14 +73,22 @@ export type TimeControlId =
 export interface TimeControlConfig {
   id: TimeControlId;
   label: string;
-  /** Saniye cinsinden başlangıç süresi (0 = süresiz) */
+  /** Initial time in seconds (0 = unlimited) */
   baseSeconds: number;
-  /** Her hamle sonrası eklenen saniye */
+  /** Seconds added after each move */
   incrementSeconds: number;
   category: TimeCategory;
 }
 
-export type BoardThemeId = 'amber' | 'classic' | 'wood' | 'ocean' | 'tournament';
+export type BoardThemeId =
+  | 'midnight'
+  | 'emerald'
+  | 'amber'
+  | 'wood'
+  | 'ocean'
+  | 'slate';
+
+export type BotOpponentType = 'bot' | 'coach' | 'demon';
 
 export type PieceStyleId = 'neo' | 'classic' | 'wood' | 'high-contrast';
 
@@ -112,5 +120,5 @@ export interface GameMetadata {
   opening?: string;
   timeControl?: string;
   resultHeader?: string;
-  source?: 'local' | 'bot' | 'online' | 'pgn' | 'chesscom';
+  source?: 'local' | 'bot' | 'online' | 'pgn' | 'chesscom' | 'lichess';
 }

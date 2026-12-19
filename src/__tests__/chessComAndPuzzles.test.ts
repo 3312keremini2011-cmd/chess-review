@@ -131,7 +131,7 @@ describe('Chess.com Public API İstemcisi', () => {
 
     const archives = await fetchChessComArchives('hikaru', undefined, mockFetch);
     expect(archives).toHaveLength(2);
-    expect(archives[0].label).toBe('Şubat 2026'); // En yeni ay ilk sırada
+    expect(archives[0].label).toBe('February 2026'); // Newest month first
     expect(parseArchiveEntry(archives[1].url).month).toBe(1);
 
     const games = await fetchChessComMonthGames(

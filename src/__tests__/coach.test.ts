@@ -5,13 +5,12 @@ import {
   isGenuineRookSacrifice,
 } from '../engine/classification';
 import {
-  COACH_VIDEO_ASSETS,
-  evaluateTurkishCoachFeedback,
+  evaluateCoachFeedback,
+  evilCoachProvider,
   getLaserBlunderPromptFeedback,
   getLiveCoachWelcomeFeedback,
   getRagePreviewFeedback,
   getReviewWelcomeFeedback,
-  turkishCoachProvider,
 } from '../extensions/coach';
 import {
   detectCatastrophicRage,
@@ -37,8 +36,8 @@ function makeEval(fen: string, cp: number, bestMoveUci = ''): PositionEval {
   };
 }
 
-describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', () => {
-  it('tüm 8 rozet sınıfı ve şah mat için zengin Türkçe başlık, yorum ve doğru yüz mimiği üretir', () => {
+describe('Evil Coach Engine & Reaction Tagging', () => {
+  it('produces English headlines, roasts, and moods for all 8 move classifications and checkmate', () => {
     const classifications: MoveClassification[] = [
       'book',
       'brilliant',
@@ -62,7 +61,7 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
     };
 
     for (const cls of classifications) {
-      const fb = evaluateTurkishCoachFeedback({
+      const fb = evaluateCoachFeedback({
         ply: 5,
         san: 'Nf3',
         uci: 'g1f3',
@@ -82,7 +81,7 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       expect(fb.mood).toBe(expectedMoods[cls]);
     }
 
-    const mateFb = evaluateTurkishCoachFeedback({
+    const mateFb = evaluateCoachFeedback({
       ply: 20,
       san: 'Qh7#',
       uci: 'h5h7',
@@ -96,11 +95,10 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       evalAfter: { type: 'mate', value: 0 },
     });
     expect(mateFb.mood).toBe('checkmate');
-    expect(mateFb.videoClip).toBeNull();
+    expect(mateFb.hypeTag).toBeNull();
   });
 
-  it('doğrudan kale fedasında (Rxh7+ Anastasia Matı) the-rook-edit.mp4 videosunu ve brilliant_rook mimiğini tetikler', () => {
-    // Klasik Anastasia Matı kale fedası: 1. Ne7+ Kh8 sonrası 2. Rxh7+! Kxh7 3. Qh5#
+  it('triggers rook-sacrifice hypeTag and brilliant_rook mood on a genuine rook sacrifice (Rxh7+)', () => {
     const fenBefore = '5r1k/4Nppp/8/8/8/7R/5PPP/3Q2K1 w - - 0 1';
     const move = applyMove(fenBefore, { from: 'h3', to: 'h7' }, 15);
     expect(move).not.toBeNull();
@@ -109,7 +107,7 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
     expect(isGenuineRookSacrifice(move!)).toBe(true);
     expect(getSacrificedPieceTypes(move!)).toContain('r');
 
-    const fb = evaluateTurkishCoachFeedback({
+    const fb = evaluateCoachFeedback({
       ply: move!.ply,
       san: move!.san,
       uci: move!.uci,
@@ -128,12 +126,10 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
 
     expect(fb.isRookSacrifice).toBe(true);
     expect(fb.mood).toBe('brilliant_rook');
-    expect(fb.videoClip).toBe('rook-sacrifice');
-    expect(COACH_VIDEO_ASSETS[fb.videoClip!].src).toBe('/media/the-rook-edit.mp4');
+    expect(fb.hypeTag).toBe('rook-sacrifice');
   });
 
-  it('sağlam (best/great) kalite fedasında da kale fedasını yakalar ve the-rook-edit.mp4 oynatır', () => {
-    // Açık c-hattında Beyaz kale c6'daki atı alıp piyonla geri alınmaya bırakıyor (Rxc6 bxc6)
+  it('also flags rook-sacrifice on a sound exchange sacrifice (Rxc6)', () => {
     const fenBefore = 'r2q1rk1/pp2ppbp/2n2np1/3p4/3P4/5N2/PP2BPPP/2RQ1RK1 w - - 0 12';
     const move = applyMove(fenBefore, { from: 'c1', to: 'c6' }, 23);
     expect(move).not.toBeNull();
@@ -141,7 +137,7 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
 
     expect(isGenuineRookSacrifice(move!)).toBe(true);
 
-    const fb = evaluateTurkishCoachFeedback({
+    const fb = evaluateCoachFeedback({
       ply: move!.ply,
       san: move!.san,
       uci: move!.uci,
@@ -159,11 +155,11 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
     });
 
     expect(fb.isRookSacrifice).toBe(true);
-    expect(fb.videoClip).toBe('rook-sacrifice');
+    expect(fb.hypeTag).toBe('rook-sacrifice');
     expect(fb.mood).toBe('brilliant_rook');
   });
 
-  it('kale fedası dışı bir Parlak (!!) hamlede (5... Nxg3 at fedası) gotham-chess-edit.mp4 oynatır', () => {
+  it('triggers brilliant-sacrifice hypeTag on non-rook brilliant moves (5... Nxg3)', () => {
     const fenBefore = 'rnbqk2r/pppp1ppp/8/4P3/1b1Pn3/2N3P1/PPP2P1P/R1BQKBNR b KQkq - 0 5';
     const move = applyMove(fenBefore, { from: 'e4', to: 'g3' }, 10);
     expect(move).not.toBeNull();
@@ -172,7 +168,7 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
     expect(isGenuineRookSacrifice(move!)).toBe(false);
     expect(getSacrificedPieceTypes(move!)).toContain('n');
 
-    const fb = evaluateTurkishCoachFeedback({
+    const fb = evaluateCoachFeedback({
       ply: move!.ply,
       san: move!.san,
       uci: move!.uci,
@@ -191,18 +187,16 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
 
     expect(fb.isRookSacrifice).toBe(false);
     expect(fb.mood).toBe('brilliant');
-    expect(fb.videoClip).toBe('brilliant-edit');
-    expect(COACH_VIDEO_ASSETS[fb.videoClip!].src).toBe('/media/gotham-chess-edit.mp4');
+    expect(fb.hypeTag).toBe('brilliant-sacrifice');
   });
 
-  it('sıradan kale değişiminde veya kaleyi boşta bırakan blunder hamlesinde kale fedası videosu açmaz', () => {
-    // 1) Sıradan kale-kale değişimi (Rxd8)
+  it('never triggers rook sacrifice on plain rook trades or hanging-rook blunders', () => {
     const tradeFen = '3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
     const tradeMove = applyMove(tradeFen, { from: 'd1', to: 'd8' }, 41);
     expect(tradeMove).not.toBeNull();
     expect(isGenuineRookSacrifice(tradeMove!)).toBe(false);
 
-    const tradeFb = evaluateTurkishCoachFeedback({
+    const tradeFb = evaluateCoachFeedback({
       ply: tradeMove!.ply,
       san: tradeMove!.san,
       uci: tradeMove!.uci,
@@ -219,14 +213,13 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       winAfterMover: 50,
     });
     expect(tradeFb.isRookSacrifice).toBe(false);
-    expect(tradeFb.videoClip).toBeNull();
+    expect(tradeFb.hypeTag).toBeNull();
 
-    // 2) Kaleyi boşta bırakan Blunder (Re4?? piyon veya fil bedava alıyor)
     const blunderFen = '6k1/5ppp/8/3p4/8/8/5PPP/4R1K1 w - - 0 1';
     const blunderMove = applyMove(blunderFen, { from: 'e1', to: 'e4' }, 41);
     expect(blunderMove).not.toBeNull();
 
-    const blunderFb = evaluateTurkishCoachFeedback({
+    const blunderFb = evaluateCoachFeedback({
       ply: blunderMove!.ply,
       san: blunderMove!.san,
       uci: blunderMove!.uci,
@@ -243,12 +236,12 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       winAfterMover: 15,
     });
     expect(blunderFb.isRookSacrifice).toBe(false);
-    expect(blunderFb.videoClip).toBeNull();
+    expect(blunderFb.hypeTag).toBeNull();
     expect(blunderFb.mood).toBe('blunder');
-    expect(blunderFb.headline.toLowerCase()).toContain('kale');
+    expect(blunderFb.headline.toLowerCase()).toContain('rook');
   });
 
-  it('Game Review başlangıç özeti maçtaki kale fedasını önceden haber verir', () => {
+  it('Match Autopsy welcome summary previews rook sacrifices in the game', () => {
     const fenBefore = '5r1k/4Nppp/8/8/8/7R/5PPP/3Q2K1 w - - 0 1';
     const move = applyMove(fenBefore, { from: 'h3', to: 'h7' }, 15)!;
     const reviewedMove: ReviewedMove = {
@@ -275,14 +268,13 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       black: { accuracy: 74.2, counts: createEmptyBadgeCounts() },
     };
 
-    const welcome = getReviewWelcomeFeedback(review, 'İtalyan Açılışı');
+    const welcome = getReviewWelcomeFeedback(review, 'Italian Game');
     expect(welcome.mood).toBe('welcome');
-    expect(welcome.videoClip).toBeNull();
-    expect(welcome.headline).toContain('KALE FEDASI');
+    expect(welcome.hypeTag).toBeNull();
+    expect(welcome.headline.toUpperCase()).toContain('ROOK');
     expect(welcome.comment).toContain('Rxh7+');
 
-    // Geriye dönük uyumluluk: getComment hâlâ string döner
-    const legacyComment = turkishCoachProvider.getComment({
+    const legacyComment = evilCoachProvider.getComment({
       ply: move.ply,
       san: move.san,
       uci: move.uci,
@@ -300,11 +292,10 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
     expect((legacyComment as string).length).toBeGreaterThan(20);
   });
 
-  it('analizde 1–3 hamlede matı bozma, kazanılmış konumda pat ve rakibe mat verme durumlarında rage_lightning (sarı yıldırım) mimiğini tetikler', () => {
-    // 1) 1 hamlede mat varken matı bozma
+  it('triggers rage_lightning on missed mate in 1-3, winning stalemate, and allowing mate', () => {
     const mateFen = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
     const ruinedMove = applyMove(mateFen, { from: 'd1', to: 'd2' }, 41)!;
-    const ruinedFb = evaluateTurkishCoachFeedback({
+    const ruinedFb = evaluateCoachFeedback({
       ply: ruinedMove.ply,
       san: ruinedMove.san,
       uci: ruinedMove.uci,
@@ -321,12 +312,10 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       winAfterMover: 55,
     });
     expect(ruinedFb.mood).toBe('rage_lightning');
-    expect(ruinedFb.headline).toContain('MAT');
+    expect(ruinedFb.headline.toUpperCase()).toContain('MATE');
 
-    // 2) Kazanılmış konumda pat (stalemate) yapma: K+Q vs K -> Qb6 pat!
     const stalemateFen = '7k/8/5K2/8/8/1Q6/8/8 w - - 0 1';
     const stalemateMove = applyMove(stalemateFen, { from: 'b3', to: 'g3' }, 51);
-    // Kesin pat konumu: Siyah şah a8, Beyaz şah c7, Beyaz vezir b5 -> Qb6 pat!
     const exactStaleFen = 'k7/2K5/8/1Q6/8/8/8/8 w - - 0 1';
     const staleMove = applyMove(exactStaleFen, { from: 'b5', to: 'b6' }, 51)!;
     expect(stalemateMove).not.toBeNull();
@@ -340,7 +329,7 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       })
     ).toBe('stalemate');
 
-    const staleFb = evaluateTurkishCoachFeedback({
+    const staleFb = evaluateCoachFeedback({
       ply: staleMove.ply,
       san: staleMove.san,
       uci: staleMove.uci,
@@ -355,12 +344,11 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
       move: staleMove,
     });
     expect(staleFb.mood).toBe('rage_lightning');
-    expect(staleFb.headline).toContain('PAT');
+    expect(staleFb.headline.toUpperCase()).toContain('STALEMATE');
 
-    // 3) Rakibe 1 hamlede mat verme
     const allowMateFen = '6k1/5ppp/8/8/8/8/4rPPP/3R2K1 w - - 0 1';
     const allowMateMove = applyMove(allowMateFen, { from: 'd1', to: 'd2' }, 41)!;
-    const allowMateFb = evaluateTurkishCoachFeedback({
+    const allowMateFb = evaluateCoachFeedback({
       ply: allowMateMove.ply,
       san: allowMateMove.san,
       uci: allowMateMove.uci,
@@ -377,7 +365,7 @@ describe('GothamChess (Koç Levy) Türkçe Koç Motoru & Video Yönlendirme', ()
     expect(allowMateFb.mood).toBe('rage_lightning');
   });
 
-  it('canlı Koç Levy maçında taşa dokunma/sürükleme tehlikesini (mat bozma, pat, mat yeme) anında tespit eder', () => {
+  it('detects live piece-touch danger in Evil Coach mode', () => {
     // 1) Arka sıra matı (Rd8#) varken şaha (g1) dokunursan matı bozuyor -> ruined_mate!
     const mateIn1Fen = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
     expect(inspectTouchedPieceDanger(mateIn1Fen, 'g1', null, null)).toBe(

@@ -11,8 +11,8 @@ import {
 } from './stockfishClient';
 import {
   ENGINE_WORKER_URLS,
-  resolveEvilMittensRuntimeConfig,
-  type EvilMittensRuntimeConfig,
+  resolveDemonRuntimeConfig,
+  type DemonRuntimeConfig,
 } from './engineCapabilities';
 import {
   CAT_AND_MOUSE_MAX_STREAK,
@@ -21,17 +21,17 @@ import {
   findUnderpromotionMate,
   getBotMateInMoves,
   getHalfmoveClockFromFen,
-  pickEvilMittensOpeningMove,
-  planEvilMittensSearchSpec,
+  pickDemonBotOpeningMove,
+  planDemonBotSearchSpec,
   selectCatAndMouseMove,
   shouldActivateCatAndMouse,
-  type EvilMittensPhase,
-  type EvilMittensPlayStyle,
-} from './evilMittensBrain';
+  type DemonBotPhase,
+  type DemonBotPlayStyle,
+} from './demonBotBrain';
 import {
   evaluatePlayerMoveDelta,
-  type EvilMittensEvent,
-} from './evilMittensTaunts';
+  type DemonBotEvent,
+} from './demonBotTaunts';
 
 export type BotElo = 100 | 400 | 800 | 1200 | 1600 | 2200;
 export type BotSideChoice = 'w' | 'b' | 'random';
@@ -397,34 +397,34 @@ export async function chooseBotMove({
   return chosen;
 }
 
-export interface EvilMittensTelemetryUpdate {
+export interface DemonBotTelemetryUpdate {
   depth: number;
   nps?: number;
-  runtimeConfig: EvilMittensRuntimeConfig;
+  runtimeConfig: DemonRuntimeConfig;
 }
 
-export interface EvilMittensMoveResult {
+export interface DemonBotMoveResult {
   attempt: MoveAttempt;
   evalBeforeBot: EvalScore | null;
   evalAfterBot: EvalScore | null;
   botEvalCp: number | null;
-  phase: EvilMittensPhase;
-  eventTag: EvilMittensEvent | null;
+  phase: DemonBotPhase;
+  eventTag: DemonBotEvent | null;
   depth: number;
   nps?: number;
   catAndMouseStreak: number;
   ponderMoveUci?: string;
-  runtimeConfig: EvilMittensRuntimeConfig;
+  runtimeConfig: DemonRuntimeConfig;
 }
 
-export interface SelectEvilMittensMoveOptions {
+export interface SelectDemonBotMoveOptions {
   startFen: string;
   fen: string;
   uciMoves: readonly string[];
   historyFens: readonly string[];
   nextPly: number;
   botColor: PieceColor;
-  playStyle: EvilMittensPlayStyle;
+  playStyle: DemonBotPlayStyle;
   clocks: { w: number; b: number } | null;
   incrementMs: number;
   prevBotEvalCp: number | null;
@@ -432,7 +432,7 @@ export interface SelectEvilMittensMoveOptions {
   signal?: AbortSignal;
   rng?: () => number;
   skipDelay?: boolean;
-  onTelemetry?: (update: EvilMittensTelemetryUpdate) => void;
+  onTelemetry?: (update: DemonBotTelemetryUpdate) => void;
 }
 
 function sameMoveSequence(
@@ -447,17 +447,17 @@ function sameMoveSequence(
 }
 
 /**
- * Bot oturumu boyunca StockfishClient yaşam döngüsünü yönetir:
- * - Standart/Koç botları mevcut hafif `lite-single` istemciyle çalışır.
- * - Evil Mittens modu cihaz yeteneklerine göre çoklu çekirdekli (`lite-multi`) veya
- *   otomatik fallback (`lite-single`) istemciyle, tam hamle geçmişi ve Ponder ile çalışır.
- * - Game Review öncesi veya bot dışı moda geçildiğinde motorları kapatıp belleği iade eder.
+ * Manages StockfishClient lifecycles across bot sessions:
+ * - Standard/Coach bots run on the lightweight single-thread client.
+ * - 200 Elo Demon runs on multi-threaded WASM + Ponder when isolated, or automatically
+ *   falls back to single-thread WASM in mobile WebViews.
+ * - Terminates all workers and resets full strength before Match Autopsy.
  */
 export class BotEngineController {
   private client: StockfishClient | null = null;
-  private evilClient: StockfishClient | null = null;
-  private evilRuntimeConfig: EvilMittensRuntimeConfig | null = null;
-  private evilLastPly = -1;
+  private demonClient: StockfishClient | null = null;
+  private demonRuntimeConfig: DemonRuntimeConfig | null = null;
+  private demonLastPly = -1;
 
   private ensureClient(): StockfishClient {
     if (!this.client) {
@@ -466,18 +466,18 @@ export class BotEngineController {
     return this.client;
   }
 
-  getEvilMittensRuntimeConfig(): EvilMittensRuntimeConfig {
-    return this.evilRuntimeConfig ?? resolveEvilMittensRuntimeConfig();
+  getDemonRuntimeConfig(): DemonRuntimeConfig {
+    return this.demonRuntimeConfig ?? resolveDemonRuntimeConfig();
   }
 
-  private async ensureEvilClient(
+  private async ensureDemonClient(
     signal?: AbortSignal
-  ): Promise<{ client: StockfishClient; config: EvilMittensRuntimeConfig }> {
-    if (this.evilClient && this.evilRuntimeConfig) {
-      return { client: this.evilClient, config: this.evilRuntimeConfig };
+  ): Promise<{ client: StockfishClient; config: DemonRuntimeConfig }> {
+    if (this.demonClient && this.demonRuntimeConfig) {
+      return { client: this.demonClient, config: this.demonRuntimeConfig };
     }
 
-    const preferred = resolveEvilMittensRuntimeConfig();
+    const preferred = resolveDemonRuntimeConfig();
     const client = new StockfishClient();
 
     try {
@@ -493,8 +493,8 @@ export class BotEngineController {
         },
         signal
       );
-      this.evilClient = client;
-      this.evilRuntimeConfig = preferred;
+      this.demonClient = client;
+      this.demonRuntimeConfig = preferred;
       return { client, config: preferred };
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -502,13 +502,13 @@ export class BotEngineController {
         throw err;
       }
 
-      // Çoklu çekirdek WASM yüklenemediyse otomatik tek çekirdek güvenli düşüş (Tier 2)
+      // Automatic single-thread fallback (Tier 2) if multi-thread WASM fails to load
       client.terminate();
       if (!preferred.multiThreaded) {
         throw err;
       }
 
-      const fallbackConfig: EvilMittensRuntimeConfig = {
+      const fallbackConfig: DemonRuntimeConfig = {
         variant: 'lite-single',
         workerUrl: ENGINE_WORKER_URLS['lite-single'],
         multiThreaded: false,
@@ -529,8 +529,8 @@ export class BotEngineController {
         },
         signal
       );
-      this.evilClient = fallbackClient;
-      this.evilRuntimeConfig = fallbackConfig;
+      this.demonClient = fallbackClient;
+      this.demonRuntimeConfig = fallbackConfig;
       return { client: fallbackClient, config: fallbackConfig };
     }
   }
@@ -541,8 +541,7 @@ export class BotEngineController {
     elo: BotElo,
     signal?: AbortSignal
   ): Promise<MoveAttempt | null> {
-    // Standart/Koç botuna geçildiyse yüksek RAM'li Evil Mittens worker'ını serbest bırak
-    this.terminateEvilClient();
+    this.terminateDemonClient();
     const client = this.ensureClient();
     return chooseBotMove({
       fen,
@@ -553,9 +552,9 @@ export class BotEngineController {
     });
   }
 
-  async selectEvilMittensMove(
-    options: SelectEvilMittensMoveOptions
-  ): Promise<EvilMittensMoveResult | null> {
+  async selectDemonBotMove(
+    options: SelectDemonBotMoveOptions
+  ): Promise<DemonBotMoveResult | null> {
     const {
       startFen,
       fen,
@@ -575,10 +574,9 @@ export class BotEngineController {
     } = options;
 
     if (signal?.aborted) {
-      throw new DOMException('Bot hamlesi iptal edildi', 'AbortError');
+      throw new DOMException('Bot move cancelled', 'AbortError');
     }
 
-    // Standart bot worker açıksa kapat
     if (this.client) {
       this.client.terminate();
       this.client = null;
@@ -589,11 +587,10 @@ export class BotEngineController {
 
     const startedAt = Date.now();
     const remainingBotTimeMs = clocks ? clocks[botColor] : null;
-    const runtimeConfigPreview = this.getEvilMittensRuntimeConfig();
+    const runtimeConfigPreview = this.getDemonRuntimeConfig();
 
-    // Tek yasal hamle varsa motor aramasını atla (ancak psikolojik tempo kuralını uygula)
     if (legalMoves.length === 1) {
-      this.evilClient?.stopPonder();
+      this.demonClient?.stopPonder();
       const delayMs = computePsychologicalDelayMs({
         remainingBotTimeMs,
         playerBlundered: false,
@@ -619,8 +616,7 @@ export class BotEngineController {
       };
     }
 
-    // Faz 1: Troll Açılış + Çoban Matı / Erken Vezir Dedektörü
-    const openingPick = pickEvilMittensOpeningMove({
+    const openingPick = pickDemonBotOpeningMove({
       fen,
       nextPly,
       uciMoves,
@@ -630,7 +626,7 @@ export class BotEngineController {
     });
 
     if (openingPick.move && isLegalAttempt(legalMoves, openingPick.move)) {
-      this.evilClient?.stopPonder();
+      this.demonClient?.stopPonder();
       const delayMs = computePsychologicalDelayMs({
         remainingBotTimeMs,
         playerBlundered: false,
@@ -656,16 +652,14 @@ export class BotEngineController {
       };
     }
 
-    // Faz 2: Tam güç Stockfish 19 (Multi-Thread / Hash / Tam Hamle Geçmişi / Saat Yönetimi)
-    const { client, config } = await this.ensureEvilClient(signal);
+    const { client, config } = await this.ensureDemonClient(signal);
 
-    // Yeni maç veya geri alma durumunda Hash tablosunu temizle
-    if (nextPly <= 2 || nextPly <= this.evilLastPly) {
+    if (nextPly <= 2 || nextPly <= this.demonLastPly) {
       await client.newGame(signal);
     }
-    this.evilLastPly = nextPly;
+    this.demonLastPly = nextPly;
 
-    const searchSpec = planEvilMittensSearchSpec({
+    const searchSpec = planDemonBotSearchSpec({
       clocks,
       incrementMs,
       botColor,
@@ -723,9 +717,9 @@ export class BotEngineController {
       chosenAttempt = legalMoves[0];
     }
 
-    let phase: EvilMittensPhase = 'crushing';
+    let phase: DemonBotPhase = 'crushing';
     let nextStreak = 0;
-    let catEventTag: EvilMittensEvent | null = null;
+    let catEventTag: DemonBotEvent | null = null;
     let evalAfterBot: EvalScore = primaryEval.score;
     let ponderMoveUci = primaryEval.ponderMoveUci;
     let usedMultiPvScan = false;
@@ -797,7 +791,7 @@ export class BotEngineController {
     }
 
     // Olay etiketi önceliği: Final Şov / Ekstra Vezir > Çoban Matı > Blunder > Kedi-Fare
-    let eventTag: EvilMittensEvent | null = null;
+    let eventTag: DemonBotEvent | null = null;
     if (catEventTag === 'underpromotion_mate' || catEventTag === 'extra_queen') {
       eventTag = catEventTag;
     } else if (openingPick.cheapTrickDetected) {
@@ -880,23 +874,22 @@ export class BotEngineController {
     };
   }
 
-  private terminateEvilClient(): void {
-    const evil = this.evilClient;
-    this.evilClient = null;
-    this.evilRuntimeConfig = null;
-    this.evilLastPly = -1;
-    if (evil) {
-      evil.terminate();
+  private terminateDemonClient(): void {
+    const demon = this.demonClient;
+    this.demonClient = null;
+    this.demonRuntimeConfig = null;
+    this.demonLastPly = -1;
+    if (demon) {
+      demon.terminate();
     }
   }
 
   /**
-   * Game Review başlamadan önce veya bot modundan çıkarken Stockfish'i mutlaka
-   * `UCI_LimitStrength = false` ve `Skill Level = 20` ile sıfırlar ve tüm worker'ları sonlandırır
-   * (yüksek Hash ayırmış Evil Mittens worker belleği anında iade edilir).
+   * Resets Stockfish to full strength (`UCI_LimitStrength = false`, `Skill Level = 20`)
+   * and terminates all workers before Match Autopsy or when leaving bot mode.
    */
   async resetAndTerminate(): Promise<void> {
-    this.terminateEvilClient();
+    this.terminateDemonClient();
 
     const client = this.client;
     this.client = null;

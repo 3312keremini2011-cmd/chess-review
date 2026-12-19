@@ -1,11 +1,11 @@
 import type { PieceColor, PieceType } from '../types/chess';
 import type { CoachMood } from '../extensions/coach';
-import type { EvilMittensMood } from '../engine/evilMittensTaunts';
+import type { DemonBotMood } from '../engine/demonBotTaunts';
 import { formatClockMs } from '../core/eloRating';
 import { PieceIcon } from './PieceIcon';
 import { SideSwatchIcon } from './Icons';
-import { GothamCoachAvatar } from './GothamCoachAvatar';
-import { EvilMittensAvatar } from './EvilMittensAvatar';
+import { EvilCoachAvatar } from './EvilCoachAvatar';
+import { DemonBotAvatar } from './DemonBotAvatar';
 
 interface CapturedBarProps {
   label: string;
@@ -18,7 +18,7 @@ interface CapturedBarProps {
   eloDelta?: number | null;
   clockMs?: number | null;
   coachMood?: CoachMood | null;
-  evilMittensMood?: EvilMittensMood | null;
+  demonBotMood?: DemonBotMood | null;
 }
 
 export function CapturedBar({
@@ -32,7 +32,7 @@ export function CapturedBar({
   eloDelta,
   clockMs,
   coachMood,
-  evilMittensMood,
+  demonBotMood,
 }: CapturedBarProps) {
   const capturedColor: PieceColor = color === 'w' ? 'b' : 'w';
   const showClock = typeof clockMs === 'number' && Number.isFinite(clockMs);
@@ -45,18 +45,18 @@ export function CapturedBar({
           className={`player-avatar-tile${
             coachMood
               ? ' is-coach-tile'
-              : evilMittensMood
-                ? ' is-evil-mittens-tile'
+              : demonBotMood
+                ? ' is-demon-bot-tile'
                 : ''
           }`}
           data-coach-mini-avatar={coachMood ? 'true' : undefined}
-          data-evil-mittens-mini-avatar={evilMittensMood ? 'true' : undefined}
+          data-demon-bot-mini-avatar={demonBotMood ? 'true' : undefined}
           aria-hidden="true"
         >
           {coachMood ? (
-            <GothamCoachAvatar mood={coachMood} size={28} />
-          ) : evilMittensMood ? (
-            <EvilMittensAvatar mood={evilMittensMood} size={28} />
+            <EvilCoachAvatar mood={coachMood} size={28} />
+          ) : demonBotMood ? (
+            <DemonBotAvatar mood={demonBotMood} size={28} />
           ) : (
             <SideSwatchIcon color={color} size={15} />
           )}
@@ -81,7 +81,7 @@ export function CapturedBar({
           </div>
           <div
             className="captured-list"
-            aria-label={`${label} tarafından alınan taşlar`}
+            aria-label={`Pieces captured by ${label}`}
           >
             {capturedPieces.map((piece, idx) => (
               <span key={`${piece}-${idx}`} className="captured-piece-icon">
@@ -100,7 +100,7 @@ export function CapturedBar({
           className={`chess-clock${isTurn ? ' active' : ''}${
             isLowTime ? ' low' : ''
           }`}
-          aria-label={`${label} kalan süre`}
+          aria-label={`${label} remaining time`}
         >
           {formatClockMs(clockMs)}
         </div>

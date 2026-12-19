@@ -45,7 +45,7 @@ function RatingSparkline({
   if (points.length < 2) {
     return (
       <div className="sparkline-empty">
-        Puanlı maç veya bulmaca oynadıkça ELO grafiğiniz burada oluşur.
+        Play rated games or puzzles to build your Elo history chart here.
       </div>
     );
   }
@@ -77,7 +77,7 @@ function RatingSparkline({
         viewBox={`0 0 ${w} ${h}`}
         className="sparkline-svg"
         role="img"
-        aria-label="ELO gelişim grafiği"
+        aria-label="Elo progression chart"
       >
         <path d={areaD} fill="var(--accent-soft)" />
         <path
@@ -188,7 +188,7 @@ export function AccountModal({
     });
     if (updated) {
       onUserChange(updated);
-      setProfileSavedMsg('Profil güncellendi.');
+      setProfileSavedMsg('Profile saved.');
       window.setTimeout(() => setProfileSavedMsg(null), 1800);
     }
   };
@@ -210,11 +210,11 @@ export function AccountModal({
     return (
       <ModalDialog
         open={open}
-        title={authMode === 'login' ? 'Hesaba Giriş Yap' : 'Yeni Hesap Oluştur'}
+        title={authMode === 'login' ? 'Sign In' : 'Create Account'}
         size="sm"
         onClose={onClose}
       >
-        <div className="modal-tabs" role="tablist" aria-label="Hesap işlemleri">
+        <div className="modal-tabs" role="tablist" aria-label="Account actions">
           <button
             type="button"
             role="tab"
@@ -225,7 +225,7 @@ export function AccountModal({
               setAuthError(null);
             }}
           >
-            Giriş Yap
+            Sign In
           </button>
           <button
             type="button"
@@ -237,7 +237,7 @@ export function AccountModal({
               setAuthError(null);
             }}
           >
-            Kayıt Ol
+            Sign Up
           </button>
         </div>
 
@@ -245,7 +245,7 @@ export function AccountModal({
           <form className="modal-stack" onSubmit={handleLogin}>
             <div className="form-field">
               <label htmlFor="signin-identifier" className="form-label">
-                Kullanıcı Adı veya E-posta
+                Username or Email
               </label>
               <input
                 id="signin-identifier"
@@ -266,7 +266,7 @@ export function AccountModal({
 
             <div className="form-field">
               <label htmlFor="signin-password" className="form-label">
-                Parola
+                Password
               </label>
               <div className="password-field">
                 <input
@@ -286,7 +286,7 @@ export function AccountModal({
                   onClick={() => setShowPassword((s) => !s)}
                   aria-pressed={showPassword}
                 >
-                  {showPassword ? 'Gizle' : 'Göster'}
+                  {showPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
             </div>
@@ -302,14 +302,14 @@ export function AccountModal({
               className="btn btn-primary"
               disabled={submitting}
             >
-              {submitting ? 'Giriş yapılıyor...' : 'Giriş Yap'}
+              {submitting ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
         ) : (
           <form className="modal-stack" onSubmit={handleRegister}>
             <div className="form-field">
               <label htmlFor="signup-username" className="form-label">
-                Kullanıcı Adı
+                Username
               </label>
               <input
                 id="signup-username"
@@ -322,7 +322,7 @@ export function AccountModal({
                 spellCheck={false}
                 autoCorrect="off"
                 autoCapitalize="none"
-                placeholder="ör. kerem_chess"
+                placeholder="e.g. alex_chess"
                 minLength={3}
                 maxLength={24}
                 enterKeyHint="next"
@@ -333,7 +333,7 @@ export function AccountModal({
 
             <div className="form-field">
               <label htmlFor="signup-email" className="form-label">
-                E-posta
+                Email
               </label>
               <input
                 id="signup-email"
@@ -344,7 +344,7 @@ export function AccountModal({
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
                 spellCheck={false}
-                placeholder="ornek@eposta.com"
+                placeholder="you@example.com"
                 enterKeyHint="next"
                 required
               />
@@ -352,7 +352,7 @@ export function AccountModal({
 
             <div className="form-field">
               <label htmlFor="signup-password" className="form-label">
-                Parola (en az 6 karakter)
+                Password (min 6 characters)
               </label>
               <div className="password-field">
                 <input
@@ -373,14 +373,14 @@ export function AccountModal({
                   onClick={() => setShowPassword((s) => !s)}
                   aria-pressed={showPassword}
                 >
-                  {showPassword ? 'Gizle' : 'Göster'}
+                  {showPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
             </div>
 
             <div className="form-field">
               <label htmlFor="signup-chesscom" className="form-label">
-                Chess.com Kullanıcı Adı (isteğe bağlı)
+                Chess.com Username (optional)
               </label>
               <input
                 id="signup-chesscom"
@@ -392,7 +392,7 @@ export function AccountModal({
                 spellCheck={false}
                 autoCorrect="off"
                 autoCapitalize="none"
-                placeholder="Chess.com profilini bağla"
+                placeholder="Link your Chess.com profile"
                 enterKeyHint="done"
               />
             </div>
@@ -409,8 +409,8 @@ export function AccountModal({
               disabled={submitting}
             >
               {submitting
-                ? 'Oluşturuluyor...'
-                : `Hesap Oluştur (${DEFAULT_ELO} ELO)`}
+                ? 'Creating...'
+                : `Create Account (${DEFAULT_ELO} ELO)`}
             </button>
           </form>
         )}
@@ -440,7 +440,7 @@ export function AccountModal({
   return (
     <ModalDialog
       open={open}
-      title="Oyuncu Profili & ELO"
+      title="Player Profile & Elo"
       size="lg"
       onClose={onClose}
     >
@@ -456,8 +456,8 @@ export function AccountModal({
           <div className="user-banner-info">
             <div className="user-banner-name">{user.displayName}</div>
             <div className="user-banner-sub">
-              @{user.username} · {user.stats.wins}G / {user.stats.draws}B /{' '}
-              {user.stats.losses}M
+              @{user.username} · {user.stats.wins}W / {user.stats.draws}D /{' '}
+              {user.stats.losses}L
               {user.chessComUsername && (
                 <>
                   {' '}
@@ -481,11 +481,11 @@ export function AccountModal({
             className="btn btn-sm btn-danger"
             onClick={handleLogout}
           >
-            Çıkış Yap
+            Sign Out
           </button>
         </div>
 
-        <div className="modal-tabs" role="tablist" aria-label="Profil sekmeleri">
+        <div className="modal-tabs" role="tablist" aria-label="Profile tabs">
           <button
             type="button"
             role="tab"
@@ -493,7 +493,7 @@ export function AccountModal({
             className="modal-tab-btn"
             onClick={() => setProfileTab('overview')}
           >
-            ELO & İstatistik
+            Elo &amp; Stats
           </button>
           <button
             type="button"
@@ -502,7 +502,7 @@ export function AccountModal({
             className="modal-tab-btn"
             onClick={() => setProfileTab('history')}
           >
-            Maç Geçmişi ({user.games.length})
+            History ({user.games.length})
           </button>
           <button
             type="button"
@@ -511,7 +511,7 @@ export function AccountModal({
             className="modal-tab-btn"
             onClick={() => setProfileTab('batch')}
           >
-            Toplu Analiz
+            Bulk Roast
           </button>
           <button
             type="button"
@@ -520,7 +520,7 @@ export function AccountModal({
             className="modal-tab-btn"
             onClick={() => setProfileTab('leaderboard')}
           >
-            Sıralama
+            Leaderboard
           </button>
         </div>
 
@@ -535,8 +535,8 @@ export function AccountModal({
                   <div className="cc-stat-value">{user.ratings[cat]}</div>
                   <div className="cc-stat-sub">
                     {cat === 'puzzle'
-                      ? `${user.stats.puzzlesSolved} çözüldü · seri ${user.stats.bestPuzzleStreak}`
-                      : `${user.gamesByCategory[cat]} puanlı maç`}
+                      ? `${user.stats.puzzlesSolved} solved · best streak ${user.stats.bestPuzzleStreak}`
+                      : `${user.gamesByCategory[cat]} rated games`}
                   </div>
                 </div>
               ))}
@@ -548,7 +548,7 @@ export function AccountModal({
               <div className="profile-edit-grid">
                 <div className="form-field">
                   <label htmlFor="edit-display-name" className="form-label">
-                    Görünen Ad
+                    Display Name
                   </label>
                   <input
                     id="edit-display-name"
@@ -561,7 +561,7 @@ export function AccountModal({
                 </div>
                 <div className="form-field">
                   <label htmlFor="edit-chesscom" className="form-label">
-                    Chess.com Kullanıcı Adı
+                    Chess.com Username
                   </label>
                   <input
                     id="edit-chesscom"
@@ -577,7 +577,7 @@ export function AccountModal({
               </div>
               <div className="profile-edit-footer">
                 <button type="submit" className="btn btn-sm btn-primary">
-                  Değişiklikleri Kaydet
+                  Save Changes
                 </button>
                 {profileSavedMsg && (
                   <span className="inline-status" role="status">
@@ -593,8 +593,7 @@ export function AccountModal({
           <div className="cc-games-list">
             {user.games.length === 0 ? (
               <div className="empty-state">
-                Henüz tamamlanmış maçınız yok. Online, Bot veya Yerel modda
-                oynadığınız oyunlar burada arşivlenir.
+                No completed games yet. Matches played online, vs bots, or locally are archived here.
               </div>
             ) : (
               user.games.map((g) => (
@@ -632,7 +631,7 @@ export function AccountModal({
                     </div>
                     <div className="cc-game-meta">
                       <span className="tag-pill">{g.timeControlLabel}</span>
-                      <span>{g.movesCount} hamle</span>
+                      <span>{g.movesCount} moves</span>
                       {g.opening && <span className="muted">· {g.opening}</span>}
                     </div>
                   </div>
@@ -643,7 +642,7 @@ export function AccountModal({
                       disabled={!g.pgn}
                       onClick={() => handleReplaySavedGame(g, false)}
                     >
-                      Aç
+                      Open
                     </button>
                     <button
                       type="button"
@@ -651,7 +650,7 @@ export function AccountModal({
                       disabled={!g.pgn}
                       onClick={() => handleReplaySavedGame(g, true)}
                     >
-                      Analiz
+                      Autopsy
                     </button>
                   </div>
                 </div>
@@ -674,7 +673,7 @@ export function AccountModal({
 
         {profileTab === 'leaderboard' && (
           <div className="modal-stack">
-            <div className="cc-filter-group" role="group" aria-label="Sıralama kategorisi">
+            <div className="cc-filter-group" role="group" aria-label="Leaderboard category">
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat}
@@ -691,9 +690,9 @@ export function AccountModal({
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Oyuncu</th>
+                  <th>Player</th>
                   <th>ELO</th>
-                  <th>G / B / M</th>
+                  <th>W / D / L</th>
                 </tr>
               </thead>
               <tbody>

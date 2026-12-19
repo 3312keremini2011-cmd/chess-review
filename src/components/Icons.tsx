@@ -469,7 +469,7 @@ export function NewGameIcon({ size = 14, className }: IconProps) {
   );
 }
 
-/** Analiz / Game Review ikonu */
+/** Match Autopsy / Analysis icon */
 export function ReviewIcon({ size = 15, className }: IconProps) {
   return (
     <svg
@@ -627,8 +627,7 @@ export function SideSwatchIcon({
 }
 
 /**
- * 8 analiz rozetinin tamamı için özel çizilmiş vektör semboller
- * (emoji yerine tek tip, keskin Chess.com estetiğinde SVG ikonlar)
+ * Original BriChess geometric vector glyphs for all 8 move classifications.
  */
 export function BadgeIcon({
   classification,
@@ -650,11 +649,7 @@ export function BadgeIcon({
           fill="currentColor"
           aria-hidden="true"
         >
-          <rect x="4.5" y="3" width="3.1" height="9.2" rx="1.5" />
-          <circle cx="6.05" cy="15.3" r="1.75" />
-          <rect x="10.8" y="3" width="3.1" height="9.2" rx="1.5" />
-          <circle cx="12.35" cy="15.3" r="1.75" />
-          <path d="M16.8 2.2 17.5 4l1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z" />
+          <path d="M10 1.6 13.1 6.9 18.4 10 13.1 13.1 10 18.4 6.9 13.1 1.6 10 6.9 6.9 10 1.6Z" />
         </svg>
       );
 
@@ -668,8 +663,7 @@ export function BadgeIcon({
           fill="currentColor"
           aria-hidden="true"
         >
-          <rect x="8.3" y="2.8" width="3.4" height="9.6" rx="1.7" />
-          <circle cx="10" cy="15.7" r="1.9" />
+          <polygon points="11.6,1.8 4.2,11.2 9.4,11.2 8.2,18.2 15.8,8.8 10.6,8.8" />
         </svg>
       );
 
@@ -683,7 +677,8 @@ export function BadgeIcon({
           fill="currentColor"
           aria-hidden="true"
         >
-          <path d="M10 2.2 12.35 7l5.25.76-3.8 3.7.9 5.24L10 14.2 5.3 16.7l.9-5.24-3.8-3.7L7.65 7 10 2.2Z" />
+          <path d="M3 15.5 4.8 6.5 10 10.4 15.2 6.5 17 15.5H3Z" />
+          <circle cx="10" cy="4.8" r="1.7" />
         </svg>
       );
 
@@ -712,37 +707,30 @@ export function BadgeIcon({
           width={size}
           height={size}
           className={className}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          fill="currentColor"
           aria-hidden="true"
         >
-          <path d="M2.5 5.2A2 2 0 0 1 4.5 3.4H9a2 2 0 0 1 1 .3 2 2 0 0 1 1-.3h4.5a2 2 0 0 1 2 1.8v9.8a.9.9 0 0 1-.9.9h-4.8a1.8 1.8 0 0 0-1.8 1.5 1.8 1.8 0 0 0-1.8-1.5H3.4a.9.9 0 0 1-.9-.9V5.2Z" />
-          <line x1="10" y1="3.8" x2="10" y2="17" />
+          <path d="M5.2 2.8h9.6a1.4 1.4 0 0 1 1.4 1.4v13.2l-6.2-3.6-6.2 3.6V4.2a1.4 1.4 0 0 1 1.4-1.4Z" />
         </svg>
       );
 
     case 'inaccuracy':
       return (
         <svg
-          viewBox="0 0 22 20"
+          viewBox="0 0 20 20"
           width={size}
           height={size}
           className={className}
           fill="none"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
           aria-hidden="true"
         >
-          <path
-            d="M4.5 6.8a3.1 3.1 0 0 1 5.9 1.2c0 1.6-1.8 2.1-2.4 3.1-.3.5-.3 1-.3 1.3"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <circle cx="7.7" cy="15.8" r="1.45" fill="currentColor" />
-          <rect x="14.2" y="3.3" width="2.9" height="9" rx="1.45" fill="currentColor" />
-          <circle cx="15.65" cy="15.8" r="1.5" fill="currentColor" />
+          <path d="M10 3.2 17 15.8H3L10 3.2Z" />
+          <line x1="10" y1="8.2" x2="10" y2="11.6" />
+          <circle cx="10" cy="13.9" r="0.8" fill="currentColor" stroke="none" />
         </svg>
       );
 
@@ -757,39 +745,30 @@ export function BadgeIcon({
           aria-hidden="true"
         >
           <path
-            d="M6.4 6.8a3.6 3.6 0 0 1 6.9 1.3c0 1.9-2.2 2.4-2.9 3.6-.3.5-.4 1-.4 1.3"
+            d="M6.6 6.8a3.5 3.5 0 0 1 6.8 1.3c0 1.8-2.1 2.4-2.8 3.5-.3.5-.4.9-.4 1.3"
             stroke="currentColor"
             strokeWidth="2.6"
             strokeLinecap="round"
           />
-          <circle cx="10" cy="16.1" r="1.6" fill="currentColor" />
+          <circle cx="10" cy="16" r="1.6" fill="currentColor" />
         </svg>
       );
 
     case 'blunder':
       return (
         <svg
-          viewBox="0 0 24 20"
+          viewBox="0 0 20 20"
           width={size}
           height={size}
           className={className}
           fill="none"
+          stroke="currentColor"
+          strokeWidth="2.9"
+          strokeLinecap="round"
           aria-hidden="true"
         >
-          <path
-            d="M3.6 6.8a3 3 0 0 1 5.7 1.1c0 1.5-1.8 2-2.4 3-.2.4-.3.9-.3 1.2"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <circle cx="6.6" cy="15.6" r="1.45" fill="currentColor" />
-          <path
-            d="M13.6 6.8a3 3 0 0 1 5.7 1.1c0 1.5-1.8 2-2.4 3-.2.4-.3.9-.3 1.2"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <circle cx="16.6" cy="15.6" r="1.45" fill="currentColor" />
+          <line x1="5" y1="5" x2="15" y2="15" />
+          <line x1="15" y1="5" x2="5" y2="15" />
         </svg>
       );
   }

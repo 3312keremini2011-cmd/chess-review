@@ -13,6 +13,7 @@ import {
   PgnIcon,
   PlayIcon,
   PuzzleIcon,
+  ReviewIcon,
   SettingsIcon,
   SoundOffIcon,
   SoundOnIcon,
@@ -20,8 +21,10 @@ import {
   UserIcon,
 } from './Icons';
 
+export type AppView = 'hub' | 'play' | 'puzzles';
+
 interface TopNavProps {
-  activeView: 'play' | 'puzzles';
+  activeView: AppView;
   user: UserProfile | null;
   activeRatingCategory: TimeCategory;
   boardTheme: BoardThemeId;
@@ -29,7 +32,7 @@ interface TopNavProps {
   systemScheme: 'light' | 'dark';
   showCoordinates: boolean;
   soundEnabled: boolean;
-  onSelectView: (view: 'play' | 'puzzles') => void;
+  onSelectView: (view: AppView) => void;
   onOpenPgn: () => void;
   onOpenChessCom: () => void;
   onOpenSettings: () => void;
@@ -41,12 +44,15 @@ interface TopNavProps {
   onFlipBoard: () => void;
 }
 
+import { SITE_NAME } from '../config/site';
+
 const BOARD_THEMES: ReadonlyArray<{ id: BoardThemeId; label: string }> = [
-  { id: 'amber', label: 'Kehribar' },
-  { id: 'classic', label: 'Yeşil' },
-  { id: 'wood', label: 'Kahverengi' },
-  { id: 'ocean', label: 'Mavi' },
-  { id: 'tournament', label: 'Koyu Gri' },
+  { id: 'midnight', label: 'Midnight' },
+  { id: 'emerald', label: 'Emerald' },
+  { id: 'amber', label: 'Amber' },
+  { id: 'wood', label: 'Walnut' },
+  { id: 'ocean', label: 'Ocean' },
+  { id: 'slate', label: 'Obsidian' },
 ];
 
 export function TopNav({
@@ -73,36 +79,47 @@ export function TopNav({
     (BOARD_THEMES.findIndex((t) => t.id === boardTheme) + 1) %
     BOARD_THEMES.length;
   const currentThemeLabel =
-    BOARD_THEMES.find((t) => t.id === boardTheme)?.label ?? 'Kehribar';
+    BOARD_THEMES.find((t) => t.id === boardTheme)?.label ?? 'Midnight';
 
   const autoLabel =
-    systemScheme === 'dark' ? 'Otomatik (Şu an Koyu)' : 'Otomatik (Şu an Açık)';
+    systemScheme === 'dark' ? 'Auto (Dark active)' : 'Auto (Light active)';
 
   return (
-    <nav className="app-rail" aria-label="Ana gezinme">
+    <nav className="app-rail" aria-label="Main navigation">
       <div className="rail-top">
         <button
           type="button"
           className="brand-btn"
-          onClick={() => onSelectView('play')}
-          aria-label="Satranç Ana Sayfa"
+          onClick={() => onSelectView('hub')}
+          aria-label={`${SITE_NAME} Home Hub`}
         >
           <span className="brand-mark">
             <BrandLogoIcon size={24} />
           </span>
-          <span className="brand-name">Satranç</span>
+          <span className="brand-name">{SITE_NAME}</span>
         </button>
 
-        <div className="rail-nav-group" role="group" aria-label="Bölümler">
+        <div className="rail-nav-group" role="group" aria-label="Sections">
+          <button
+            type="button"
+            className={`rail-nav-btn${activeView === 'hub' ? ' active' : ''}`}
+            aria-pressed={activeView === 'hub'}
+            onClick={() => onSelectView('hub')}
+            title="Home Hub (Roast & Bots)"
+          >
+            <ReviewIcon size={17} />
+            <span className="rail-nav-label">Hub</span>
+          </button>
+
           <button
             type="button"
             className={`rail-nav-btn${activeView === 'play' ? ' active' : ''}`}
             aria-pressed={activeView === 'play'}
             onClick={() => onSelectView('play')}
-            title="Oyna"
+            title="Chess Board"
           >
             <PlayIcon size={17} />
-            <span className="rail-nav-label">Oyna</span>
+            <span className="rail-nav-label">Board</span>
           </button>
 
           <button
@@ -110,17 +127,17 @@ export function TopNav({
             className={`rail-nav-btn${activeView === 'puzzles' ? ' active' : ''}`}
             aria-pressed={activeView === 'puzzles'}
             onClick={() => onSelectView('puzzles')}
-            title="Taktik Bulmacalar"
+            title="Tactical Puzzles"
           >
             <PuzzleIcon size={17} />
-            <span className="rail-nav-label">Bulmacalar</span>
+            <span className="rail-nav-label">Puzzles</span>
           </button>
 
           <button
             type="button"
             className="rail-nav-btn"
             onClick={onOpenPgn}
-            title="PGN / FEN İçe ve Dışa Aktar"
+            title="Import / Export PGN & FEN"
           >
             <PgnIcon size={17} />
             <span className="rail-nav-label">PGN</span>
@@ -130,7 +147,7 @@ export function TopNav({
             type="button"
             className="rail-nav-btn"
             onClick={onOpenChessCom}
-            title="Chess.com Profil ve Maç Analizi"
+            title="Chess.com Profile & Match Autopsy"
           >
             <ArchiveIcon size={17} />
             <span className="rail-nav-label">Chess.com</span>
@@ -140,29 +157,29 @@ export function TopNav({
             type="button"
             className="rail-nav-btn"
             onClick={onOpenSettings}
-            title="Ayarlar (Tahta, Taş Stili, Oynanış, Ses)"
-            aria-label="Ayarlar"
+            title="Settings (Board, Piece Style, Gameplay, Sound)"
+            aria-label="Settings"
           >
             <SettingsIcon size={17} />
-            <span className="rail-nav-label">Ayarlar</span>
+            <span className="rail-nav-label">Settings</span>
           </button>
         </div>
       </div>
 
       <div className="rail-bottom">
-        {/* Light / Auto / Dark Tema Seçici */}
+        {/* Light / Auto / Dark Theme Switcher */}
         <div
           className="scheme-switcher"
           role="group"
-          aria-label="Görünüm teması"
+          aria-label="Color theme"
         >
           <button
             type="button"
             className={`scheme-btn${colorScheme === 'light' ? ' active' : ''}`}
             aria-pressed={colorScheme === 'light'}
             onClick={() => onChangeColorScheme('light')}
-            title="Açık tema"
-            aria-label="Açık tema"
+            title="Light theme"
+            aria-label="Light theme"
           >
             <SunIcon size={14} />
           </button>
@@ -181,20 +198,20 @@ export function TopNav({
             className={`scheme-btn${colorScheme === 'dark' ? ' active' : ''}`}
             aria-pressed={colorScheme === 'dark'}
             onClick={() => onChangeColorScheme('dark')}
-            title="Koyu tema"
-            aria-label="Koyu tema"
+            title="Dark theme"
+            aria-label="Dark theme"
           >
             <MoonIcon size={14} />
           </button>
         </div>
 
-        <div className="rail-tools-grid" role="group" aria-label="Tahta araçları">
+        <div className="rail-tools-grid" role="group" aria-label="Board tools">
           <button
             type="button"
             className="icon-btn"
             onClick={() => onChangeBoardTheme(BOARD_THEMES[nextThemeIndex].id)}
-            title={`Tahta teması: ${currentThemeLabel} (değiştirmek için tıkla)`}
-            aria-label={`Tahta teması ${currentThemeLabel}`}
+            title={`Board theme: ${currentThemeLabel} (click to cycle)`}
+            aria-label={`Board theme ${currentThemeLabel}`}
           >
             <span
               className={`theme-swatch theme-${boardTheme}`}
@@ -208,9 +225,9 @@ export function TopNav({
             aria-pressed={showCoordinates}
             onClick={onToggleCoordinates}
             title={
-              showCoordinates ? 'Koordinatları gizle' : 'Koordinatları göster'
+              showCoordinates ? 'Hide coordinates' : 'Show coordinates'
             }
-            aria-label="Tahta koordinatları"
+            aria-label="Board coordinates"
           >
             <span className="coord-icon-text" aria-hidden="true">
               a1
@@ -221,8 +238,8 @@ export function TopNav({
             type="button"
             className="icon-btn rail-flip-btn"
             onClick={onFlipBoard}
-            title="Tahtayı çevir (F)"
-            aria-label="Tahtayı çevir"
+            title="Flip board (F)"
+            aria-label="Flip board"
           >
             <FlipIcon size={15} />
           </button>
@@ -230,10 +247,10 @@ export function TopNav({
           <button
             type="button"
             className={`icon-btn sound-toggle${soundEnabled ? ' active' : ''}`}
-            aria-label="Taş ses efektleri"
+            aria-label="Sound effects"
             aria-pressed={soundEnabled}
             onClick={onToggleSound}
-            title={soundEnabled ? 'Sesi kapat' : 'Sesi aç'}
+            title={soundEnabled ? 'Mute sound' : 'Unmute sound'}
           >
             {soundEnabled ? (
               <SoundOnIcon size={15} />
@@ -247,7 +264,7 @@ export function TopNav({
           type="button"
           className={`user-pill-btn${user ? ' signed-in' : ''}`}
           onClick={onOpenAccount}
-          title={user ? `${user.displayName} profili` : 'Giriş Yap veya Kayıt Ol'}
+          title={user ? `${user.displayName}'s profile` : 'Sign In or Sign Up'}
         >
           {user ? (
             <>
@@ -268,7 +285,7 @@ export function TopNav({
           ) : (
             <>
               <UserIcon size={15} />
-              <span className="user-pill-signin">Giriş Yap</span>
+              <span className="user-pill-signin">Sign In</span>
             </>
           )}
         </button>

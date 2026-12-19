@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Square } from 'chess.js';
 import type {
+  BotOpponentType,
   GameResult,
   MoveAttempt,
   PieceColor,
@@ -34,10 +35,10 @@ import { BADGE_META } from '../engine/badges';
 import {
   BotEngineController,
   type BotElo,
-  type EvilMittensMoveResult,
-  type EvilMittensTelemetryUpdate,
+  type DemonBotMoveResult,
+  type DemonBotTelemetryUpdate,
 } from '../engine/botPlayer';
-import type { EvilMittensPlayStyle } from '../engine/evilMittensBrain';
+import type { DemonBotPlayStyle } from '../engine/demonBotBrain';
 import { detectOpening, type OpeningInfo } from '../engine/openingBook';
 import { StockfishClient } from '../engine/stockfishClient';
 import {
@@ -47,13 +48,12 @@ import {
 } from '../extensions/transport';
 import {
   buildCoachContextFromReviewedMove,
-  turkishCoachProvider,
+  evilCoachProvider,
   type CoachCommentaryProvider,
   type CoachFeedback,
 } from '../extensions/coach';
 import { playGameEndSound, playMoveFeedback } from '../audio/chessSounds';
 import type { BoardArrow, SquareBadgeOverlay } from '../components/ChessBoard';
-import type { BotOpponentType } from '../components/SidePanel';
 
 export interface PendingPromotion {
   from: Square;
@@ -65,7 +65,7 @@ export interface BotGameConfig {
   opponentType?: BotOpponentType;
   elo: BotElo;
   playerColor: PieceColor;
-  evilMittensStyle?: EvilMittensPlayStyle;
+  demonBotStyle?: DemonBotPlayStyle;
 }
 
 export interface UseChessGameOptions {
@@ -80,10 +80,10 @@ export interface UseChessGameOptions {
   onMoveCommitted?: (moverColor: PieceColor) => void;
   onPlayerMoveCommitted?: (move: RecordedMove) => void;
   onBotMoveResult?: (
-    result: EvilMittensMoveResult,
+    result: DemonBotMoveResult,
     move: RecordedMove
   ) => void;
-  onEvilMittensTelemetry?: (update: EvilMittensTelemetryUpdate) => void;
+  onDemonBotTelemetry?: (update: DemonBotTelemetryUpdate) => void;
   onStateChange?: (state: {
     moves: RecordedMove[];
     resignedBy: PieceColor | null;
@@ -92,7 +92,7 @@ export interface UseChessGameOptions {
 
 export function useChessGame(
   transport: GameTransport = defaultTransport,
-  coachProvider: CoachCommentaryProvider = turkishCoachProvider,
+  coachProvider: CoachCommentaryProvider = evilCoachProvider,
   options?: UseChessGameOptions
 ) {
   const botConfig = options?.botConfig ?? null;
@@ -137,8 +137,8 @@ export function useChessGame(
   const hintAbortRef = useRef<AbortController | null>(null);
   const botControllerRef = useRef<BotEngineController | null>(null);
   const prevBotOpponentRef = useRef<BotOpponentType | null>(null);
-  const evilMittensPrevEvalCpRef = useRef<number | null>(null);
-  const evilMittensStreakRef = useRef<number>(0);
+  const demonBotPrevEvalCpRef = useRef<number | null>(null);
+  const demonBotStreakRef = useRef<number>(0);
   const reviewDepthRef = useRef<SingleReviewDepth>(reviewDepth);
   reviewDepthRef.current = reviewDepth;
   const clocksRef = useRef(options?.clocks ?? null);
@@ -153,8 +153,8 @@ export function useChessGame(
   onPlayerMoveCommittedRef.current = options?.onPlayerMoveCommitted;
   const onBotMoveResultRef = useRef(options?.onBotMoveResult);
   onBotMoveResultRef.current = options?.onBotMoveResult;
-  const onEvilMittensTelemetryRef = useRef(options?.onEvilMittensTelemetry);
-  onEvilMittensTelemetryRef.current = options?.onEvilMittensTelemetry;
+  const onDemonBotTelemetryRef = useRef(options?.onDemonBotTelemetry);
+  onDemonBotTelemetryRef.current = options?.onDemonBotTelemetry;
 
   const controllableSides = useMemo<PieceColor[]>(() => {
     if (botConfig && transport.mode === 'local') {
@@ -272,7 +272,7 @@ export function useChessGame(
     setHintArrow(null);
   }, [currentFen, isReviewMode]);
 
-  // Türkçe koç yorum ve mimik/video motoru kancası
+  // Evil Coach commentary and expression hook
   useEffect(() => {
     if (!activeReviewedMove) {
       setCoachComment(null);
@@ -302,7 +302,7 @@ export function useChessGame(
                 headline: BADGE_META[activeReviewedMove.classification].shortLabel,
                 comment,
                 mood: activeReviewedMove.classification,
-                videoClip: null,
+                hypeTag: null,
                 isRookSacrifice: false,
               }
             : null
@@ -558,8 +558,8 @@ export function useChessGame(
 
     botAbortRef.current?.abort();
     botAbortRef.current = null;
-    evilMittensPrevEvalCpRef.current = null;
-    evilMittensStreakRef.current = 0;
+    demonBotPrevEvalCpRef.current = null;
+    demonBotStreakRef.current = 0;
     setBotThinking(false);
     setPendingPromotion(null);
     setHintArrow(null);
@@ -590,8 +590,8 @@ export function useChessGame(
 
     botAbortRef.current?.abort();
     botAbortRef.current = null;
-    evilMittensPrevEvalCpRef.current = null;
-    evilMittensStreakRef.current = 0;
+    demonBotPrevEvalCpRef.current = null;
+    demonBotStreakRef.current = 0;
     setBotThinking(false);
     setPendingPromotion(null);
     setHintArrow(null);
@@ -622,8 +622,8 @@ export function useChessGame(
       botAbortRef.current = null;
       hintAbortRef.current?.abort();
       hintAbortRef.current = null;
-      evilMittensPrevEvalCpRef.current = null;
-      evilMittensStreakRef.current = 0;
+      demonBotPrevEvalCpRef.current = null;
+      demonBotStreakRef.current = 0;
       setBotThinking(false);
       setHintArrow(null);
       setHintLoading(false);
@@ -689,7 +689,7 @@ export function useChessGame(
     }
   }, [hintLoading, isReviewMode, transport.mode]);
 
-  // Bot dışı moda veya Evil Mittens'tan başka rakibe geçildiğinde motoru kapatıp belleği iade et
+  // Release bot worker memory when switching away from bots or 200 Elo Demon
   useEffect(() => {
     const nextOpponent: BotOpponentType | null =
       botConfig && transport.mode === 'local'
@@ -698,17 +698,17 @@ export function useChessGame(
     const prevOpponent = prevBotOpponentRef.current;
     prevBotOpponentRef.current = nextOpponent;
 
-    if (!nextOpponent || (prevOpponent === 'evil_mittens' && nextOpponent !== 'evil_mittens')) {
+    if (!nextOpponent || (prevOpponent === 'demon' && nextOpponent !== 'demon')) {
       botAbortRef.current?.abort();
       botAbortRef.current = null;
-      evilMittensPrevEvalCpRef.current = null;
-      evilMittensStreakRef.current = 0;
+      demonBotPrevEvalCpRef.current = null;
+      demonBotStreakRef.current = 0;
       setBotThinking(false);
       void botControllerRef.current?.resetAndTerminate();
     }
   }, [botConfig, transport.mode]);
 
-  // Bot modunda sıra bota geçtiğinde ELO profiline veya Evil Mittens beynine göre hamle üret
+  // Generate bot moves using the Elo profile or 200 Elo Demon brain
   useEffect(() => {
     if (
       !botConfig ||
@@ -732,11 +732,11 @@ export function useChessGame(
 
     const fenAtRequest = currentFen;
     const nextPly = moves.length + 1;
-    const isEvilMittens = botConfig.opponentType === 'evil_mittens';
+    const isDemonBot = botConfig.opponentType === 'demon';
 
     const commitBotAttempt = (
       attempt: MoveAttempt,
-      evilResult?: EvilMittensMoveResult
+      demonResult?: DemonBotMoveResult
     ) => {
       if (controller.signal.aborted) return;
       const state = latestStateRef.current;
@@ -769,34 +769,34 @@ export function useChessGame(
       }
       onMoveCommittedRef.current?.(recorded.color);
       playMoveFeedback(recorded, nextResult);
-      if (evilResult) {
-        onBotMoveResultRef.current?.(evilResult, recorded);
+      if (demonResult) {
+        onBotMoveResultRef.current?.(demonResult, recorded);
       }
     };
 
-    const requestPromise = isEvilMittens
+    const requestPromise = isDemonBot
       ? botControllerRef.current
-          .selectEvilMittensMove({
+          .selectDemonBotMove({
             startFen: latestStateRef.current.startFen,
             fen: fenAtRequest,
             uciMoves: latestStateRef.current.moves.map((m) => m.uci),
             historyFens: latestStateRef.current.historyFens,
             nextPly,
             botColor: botConfig.playerColor === 'w' ? 'b' : 'w',
-            playStyle: botConfig.evilMittensStyle ?? 'cat_and_mouse',
+            playStyle: botConfig.demonBotStyle ?? 'cat_and_mouse',
             clocks: clocksRef.current,
             incrementMs: incrementMsRef.current,
-            prevBotEvalCp: evilMittensPrevEvalCpRef.current,
-            catAndMouseStreak: evilMittensStreakRef.current,
+            prevBotEvalCp: demonBotPrevEvalCpRef.current,
+            catAndMouseStreak: demonBotStreakRef.current,
             signal: controller.signal,
             onTelemetry: (update) => {
-              onEvilMittensTelemetryRef.current?.(update);
+              onDemonBotTelemetryRef.current?.(update);
             },
           })
           .then((result) => {
             if (controller.signal.aborted || !result) return;
-            evilMittensPrevEvalCpRef.current = result.botEvalCp;
-            evilMittensStreakRef.current = result.catAndMouseStreak;
+            demonBotPrevEvalCpRef.current = result.botEvalCp;
+            demonBotStreakRef.current = result.catAndMouseStreak;
             commitBotAttempt(result.attempt, result);
           })
       : botControllerRef.current
@@ -857,7 +857,7 @@ export function useChessGame(
       setHintArrow(null);
       setHintLoading(false);
 
-      // Kritik motor sıfırlama: Game Review başlamadan önce bot motorunu tam güce sıfırla ve kapat
+      // Critical engine reset: restore full strength and terminate bot worker before Match Autopsy
       await botControllerRef.current?.resetAndTerminate();
 
       const controller = new AbortController();

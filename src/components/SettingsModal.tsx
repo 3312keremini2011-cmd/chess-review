@@ -25,11 +25,12 @@ const BOARD_THEME_OPTIONS: ReadonlyArray<{
   light: string;
   dark: string;
 }> = [
-  { id: 'amber', label: 'Kehribar', light: '#f2e4c7', dark: '#c1863a' },
-  { id: 'classic', label: 'Yeşil', light: '#eeeed2', dark: '#769656' },
-  { id: 'wood', label: 'Kahverengi', light: '#ecd9b9', dark: '#a6744c' },
-  { id: 'ocean', label: 'Mavi', light: '#dee4ea', dark: '#5b7991' },
-  { id: 'tournament', label: 'Koyu Gri', light: '#e3e6ea', dark: '#66707d' },
+  { id: 'midnight', label: 'Midnight', light: '#cbd5e1', dark: '#39466a' },
+  { id: 'emerald', label: 'Emerald', light: '#d8ece6', dark: '#2d6a64' },
+  { id: 'amber', label: 'Amber', light: '#f2e4c7', dark: '#c1863a' },
+  { id: 'wood', label: 'Walnut', light: '#ecd9b9', dark: '#9c6844' },
+  { id: 'ocean', label: 'Ocean', light: '#dbe6f0', dark: '#3f6282' },
+  { id: 'slate', label: 'Obsidian', light: '#d8dde6', dark: '#4d576b' },
 ];
 
 const PIECE_STYLE_OPTIONS: ReadonlyArray<{
@@ -37,18 +38,18 @@ const PIECE_STYLE_OPTIONS: ReadonlyArray<{
   label: string;
   desc: string;
 }> = [
-  { id: 'neo', label: 'Neo', desc: 'Modern sade' },
-  { id: 'classic', label: 'Klasik', desc: 'Turnuva hatları' },
-  { id: 'wood', label: 'Ahşap', desc: 'Sıcak oyma' },
-  { id: 'high-contrast', label: 'Yüksek Kontrast', desc: 'Keskin siyah/beyaz' },
+  { id: 'neo', label: 'Neo', desc: 'Clean modern' },
+  { id: 'classic', label: 'Classic', desc: 'Tournament lines' },
+  { id: 'wood', label: 'Carved', desc: 'Warm timber' },
+  { id: 'high-contrast', label: 'High Contrast', desc: 'Crisp monochrome' },
 ];
 
 const ANIMATION_SPEED_OPTIONS: ReadonlyArray<{
   id: AnimationSpeed;
   label: string;
 }> = [
-  { id: 'off', label: 'Kapalı' },
-  { id: 'fast', label: 'Hızlı' },
+  { id: 'off', label: 'Off' },
+  { id: 'fast', label: 'Fast' },
   { id: 'normal', label: 'Normal' },
 ];
 
@@ -56,9 +57,9 @@ const COLOR_SCHEME_OPTIONS: ReadonlyArray<{
   id: ColorSchemePreference;
   label: string;
 }> = [
-  { id: 'dark', label: 'Koyu' },
-  { id: 'auto', label: 'Otomatik' },
-  { id: 'light', label: 'Açık' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'auto', label: 'System' },
+  { id: 'light', label: 'Light' },
 ];
 
 function SettingsSwitchRow({
@@ -115,9 +116,9 @@ export function SettingsModal({
     settings.soundEnabled === DEFAULT_APP_SETTINGS.soundEnabled;
 
   return (
-    <ModalDialog open={open} title="Ayarlar" size="md" onClose={onClose}>
+    <ModalDialog open={open} title="Settings" size="md" onClose={onClose}>
       <div className="modal-stack settings-modal-body">
-        {/* Canlı Mini Tahta Önizlemesi */}
+        {/* Live Mini Board Preview */}
         <div
           className="settings-preview-card"
           data-board-theme={settings.boardTheme}
@@ -175,24 +176,23 @@ export function SettingsModal({
           </div>
 
           <div className="settings-preview-meta">
-            <div className="settings-preview-title">Canlı Tahta Önizleme</div>
+            <div className="settings-preview-title">Live Board Preview</div>
             <p className="settings-preview-sub">
-              Değişiklikler anında uygulanır ve tarayıcınızda kalıcı olarak
-              saklanır.
+              Changes apply immediately and are saved locally in your browser.
             </p>
           </div>
         </div>
 
-        {/* Bölüm 1: Tahta ve Görünüm */}
-        <section className="settings-section" aria-label="Tahta ve Görünüm">
-          <h3 className="settings-section-title">Tahta ve Görünüm</h3>
+        {/* Section 1: Board & Appearance */}
+        <section className="settings-section" aria-label="Board and Appearance">
+          <h3 className="settings-section-title">Board &amp; Appearance</h3>
 
           <div className="settings-group">
-            <span className="settings-field-label">Tahta Renk Teması</span>
+            <span className="settings-field-label">Board Theme</span>
             <div
               className="settings-theme-grid"
               role="radiogroup"
-              aria-label="Tahta renk teması"
+              aria-label="Board theme"
             >
               {BOARD_THEME_OPTIONS.map((t) => {
                 const active = settings.boardTheme === t.id;
@@ -222,11 +222,11 @@ export function SettingsModal({
           </div>
 
           <div className="settings-group">
-            <span className="settings-field-label">Taş Stili</span>
+            <span className="settings-field-label">Piece Style</span>
             <div
               className="settings-piece-grid"
               role="radiogroup"
-              aria-label="Taş stili"
+              aria-label="Piece style"
             >
               {PIECE_STYLE_OPTIONS.map((p) => {
                 const active = settings.pieceStyle === p.id;
@@ -256,11 +256,11 @@ export function SettingsModal({
           </div>
 
           <div className="settings-group">
-            <span className="settings-field-label">Arayüz Teması</span>
+            <span className="settings-field-label">Interface Theme</span>
             <div
               className="settings-segmented"
               role="radiogroup"
-              aria-label="Arayüz teması"
+              aria-label="Interface theme"
             >
               {COLOR_SCHEME_OPTIONS.map((opt) => (
                 <button
@@ -280,8 +280,8 @@ export function SettingsModal({
           <div className="settings-switches">
             <SettingsSwitchRow
               id="setting-show-coords"
-              label="Tahta Koordinatlarını Göster (a–h / 1–8)"
-              description="Kenar karelerde yatay ve dikey notasyon etiketleri"
+              label="Show Board Coordinates (a–h / 1–8)"
+              description="Display file and rank notation along the board edges"
               checked={settings.showCoordinates}
               onChange={(showCoordinates) =>
                 onUpdateSettings({ showCoordinates })
@@ -289,8 +289,8 @@ export function SettingsModal({
             />
             <SettingsSwitchRow
               id="setting-show-legal"
-              label="Olası Hamle Noktalarını Göster"
-              description="Seçilen veya sürüklenen taşın gidebileceği kareleri işaretle"
+              label="Show Legal Move Markers"
+              description="Highlight legal target squares for selected or dragged pieces"
               checked={settings.showLegalMoves}
               onChange={(showLegalMoves) =>
                 onUpdateSettings({ showLegalMoves })
@@ -298,8 +298,8 @@ export function SettingsModal({
             />
             <SettingsSwitchRow
               id="setting-highlight-last"
-              label="Son Hamle Vurgusunu Göster"
-              description="Son oynanan hamlenin kalkış ve varış karelerini renklendir"
+              label="Highlight Last Move"
+              description="Tint the origin and destination squares of the previous move"
               checked={settings.highlightLastMove}
               onChange={(highlightLastMove) =>
                 onUpdateSettings({ highlightLastMove })
@@ -308,16 +308,16 @@ export function SettingsModal({
           </div>
         </section>
 
-        {/* Bölüm 2: Oynanış ve Ses */}
-        <section className="settings-section" aria-label="Oynanış ve Ses">
-          <h3 className="settings-section-title">Oynanış ve Ses</h3>
+        {/* Section 2: Gameplay & Audio */}
+        <section className="settings-section" aria-label="Gameplay and Audio">
+          <h3 className="settings-section-title">Gameplay &amp; Audio</h3>
 
           <div className="settings-group">
-            <span className="settings-field-label">Hamle Animasyon Hızı</span>
+            <span className="settings-field-label">Move Animation Speed</span>
             <div
               className="settings-segmented"
               role="radiogroup"
-              aria-label="Hamle animasyon hızı"
+              aria-label="Move animation speed"
             >
               {ANIMATION_SPEED_OPTIONS.map((opt) => (
                 <button
@@ -337,8 +337,8 @@ export function SettingsModal({
           <div className="settings-switches">
             <SettingsSwitchRow
               id="setting-auto-queen"
-              label="Piyon Terfisinde Otomatik Vezir Seç"
-              description="Terfi penceresi açmadan piyonu anında vezire terfi ettir"
+              label="Auto-Promote Pawns to Queen"
+              description="Skip the promotion dialog and promote immediately to a Queen"
               checked={settings.autoQueenPromotion}
               onChange={(autoQueenPromotion) =>
                 onUpdateSettings({ autoQueenPromotion })
@@ -346,8 +346,8 @@ export function SettingsModal({
             />
             <SettingsSwitchRow
               id="setting-sound-enabled"
-              label="Ses Efektleri"
-              description="Taş hareketi, alış, rok, şah ve maç sonu sesleri"
+              label="Sound Effects"
+              description="Move, capture, castle, check, and game-over audio cues"
               checked={settings.soundEnabled}
               onChange={(soundEnabled) => onUpdateSettings({ soundEnabled })}
             />
@@ -361,10 +361,10 @@ export function SettingsModal({
             disabled={isDefault}
             onClick={onResetSettings}
           >
-            Varsayılanlara Sıfırla
+            Reset to Defaults
           </button>
           <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
-            Tamam
+            Done
           </button>
         </div>
       </div>

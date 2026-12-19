@@ -11,8 +11,8 @@ interface RedLaserOverlayProps {
 }
 
 /**
- * Koç Levy'nin gözlerinden blunder yapılan taşın tam üzerine ateşlenen
- * çift kırmızı lazer ışını ve anlık buharlaşma/patlama katmanı.
+ * Dual crimson laser beams fired from Evil Coach's eyes directly onto a blundered piece
+ * with an instant vaporization impact flash.
  */
 export function RedLaserOverlay({ coords }: RedLaserOverlayProps) {
   if (!coords || typeof document === 'undefined') return null;
@@ -31,14 +31,14 @@ export function RedLaserOverlay({ coords }: RedLaserOverlayProps) {
         preserveAspectRatio="none"
       >
         <defs>
-          <filter id="levy-laser-glow" x="-30%" y="-30%" width="160%" height="160%">
+          <filter id="coach-laser-glow" x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="5" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
-          <radialGradient id="levy-laser-impact" cx="50%" cy="50%" r="50%">
+          <radialGradient id="coach-laser-impact" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
             <stop offset="32%" stopColor="#FF3B30" stopOpacity="0.95" />
             <stop offset="68%" stopColor="#C40000" stopOpacity="0.55" />
@@ -46,8 +46,8 @@ export function RedLaserOverlay({ coords }: RedLaserOverlayProps) {
           </radialGradient>
         </defs>
 
-        {/* Dış Kırmızı Lazer Işınları */}
-        <g filter="url(#levy-laser-glow)" className="red-laser-beams">
+        {/* Outer Crimson Laser Beams */}
+        <g filter="url(#coach-laser-glow)" className="red-laser-beams">
           <line
             x1={leftEye.x}
             y1={leftEye.y}
@@ -96,13 +96,13 @@ export function RedLaserOverlay({ coords }: RedLaserOverlayProps) {
           <circle cx={rightEye.x} cy={rightEye.y} r="4" fill="#FFFFFF" />
         </g>
 
-        {/* Hedef Taş Üzerinde Buharlaşma Patlaması */}
+        {/* Target Vaporization Burst */}
         <g className="red-laser-impact">
           <circle
             cx={target.x}
             cy={target.y}
             r="46"
-            fill="url(#levy-laser-impact)"
+            fill="url(#coach-laser-impact)"
           />
           <circle
             cx={target.x}

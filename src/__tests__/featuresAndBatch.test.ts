@@ -383,9 +383,9 @@ describe('5. Toplu Maç Analizi (2–1000 Maç, MultiPV 2, FEN Önbelleği, Durd
     expect(clampBatchGameCount(42)).toBe(42);
     expect(clampBatchGameCount(5000)).toBe(1000);
 
-    expect(formatEtaMs(null)).toBe('Hesaplanıyor...');
-    expect(formatEtaMs(12_000)).toBe('~12 sn');
-    expect(formatEtaMs(125_000)).toBe('~2 dk 5 sn');
+    expect(formatEtaMs(null)).toBe('Calculating...');
+    expect(formatEtaMs(12_000)).toBe('~12s');
+    expect(formatEtaMs(125_000)).toBe('~2m 5s');
   });
 
   it('MultiPV 2 kullanır, ortak FEN önbelleğini paylaşır, maçlar arasında yield eder ve yalnızca özet tutar', async () => {

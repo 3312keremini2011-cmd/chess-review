@@ -10,7 +10,7 @@ export const MIN_ELO = 100;
 export const TIME_CONTROLS: ReadonlyArray<TimeControlConfig> = [
   {
     id: 'unlimited',
-    label: 'Süresiz',
+    label: 'Unlimited',
     baseSeconds: 0,
     incrementSeconds: 0,
     category: 'classical',
@@ -70,8 +70,8 @@ export const TIME_CATEGORY_LABELS: Record<TimeCategory | 'puzzle', string> = {
   bullet: 'Bullet',
   blitz: 'Blitz',
   rapid: 'Rapid',
-  classical: 'Klasik',
-  puzzle: 'Bulmaca',
+  classical: 'Classical',
+  puzzle: 'Puzzles',
 };
 
 export function getTimeControlConfig(id: TimeControlId): TimeControlConfig {

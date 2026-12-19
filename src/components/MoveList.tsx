@@ -47,7 +47,7 @@ export function MoveList({
     return (
       <div ref={containerRef} className="move-list-container">
         <div className="move-list-empty">
-          Henüz hamle yapılmadı. Beyaz taşlarla başlayın.
+          No moves yet. Make a move as White to begin.
         </div>
       </div>
     );
@@ -104,7 +104,7 @@ export function MoveList({
     <div
       ref={containerRef}
       className="move-list-container"
-      aria-label="Hamle geçmişi"
+      aria-label="Move history"
     >
       {pairs.map((pair, idx) => (
         <div

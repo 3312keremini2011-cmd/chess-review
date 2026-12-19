@@ -343,7 +343,7 @@ describe('SupabaseGameTransport', () => {
       VITE_SUPABASE_URL: 'ftp://demo.supabase.co',
       VITE_SUPABASE_ANON_KEY: 'anon-key',
     });
-    expect(badUrlErr).toContain('URL formatı');
+    expect(badUrlErr).toContain('URL format');
 
     const networkMsg = formatRealtimeError(
       'CHANNEL_ERROR',
@@ -354,7 +354,7 @@ describe('SupabaseGameTransport', () => {
     expect(networkMsg).toContain('WebSocket');
 
     const timeoutMsg = formatRealtimeError('TIMED_OUT', undefined, 'K7P3M');
-    expect(timeoutMsg).toContain('zaman aşımına');
+    expect(timeoutMsg).toContain('timed out');
   });
 
   it('yeni kanala bağlanmadan önce açık kalan eski kanalları temizler ve TIMED_OUT/CHANNEL_ERROR sonrası otomatik yeniden dener', async () => {
@@ -383,18 +383,16 @@ describe('SupabaseGameTransport', () => {
       }> = [];
       transport.onStatusChange((status, error) => events.push({ status, error }));
 
-      // 1. deneme TIMED_OUT -> otomatik yeniden deneme başlamalı (henüz error değil)
       mock.triggerSubscribe('TIMED_OUT');
       expect(transport.getStatus()).toBe('connecting');
-      expect(transport.getLastError()).toContain('yeniden deneniyor (1/2)');
+      expect(transport.getLastError()).toContain('Retrying connection (1/2)');
 
       await vi.advanceTimersByTimeAsync(100);
       expect(mock.client.channel).toHaveBeenCalledTimes(2);
 
-      // 2. deneme CHANNEL_ERROR -> 2. retry başlamalı
       mock.triggerSubscribe('CHANNEL_ERROR', new Error('Network error'));
       expect(transport.getStatus()).toBe('connecting');
-      expect(transport.getLastError()).toContain('yeniden deneniyor (2/2)');
+      expect(transport.getLastError()).toContain('Retrying connection (2/2)');
 
       await vi.advanceTimersByTimeAsync(200);
       expect(mock.client.channel).toHaveBeenCalledTimes(3);
@@ -538,7 +536,7 @@ describe('SupabaseGameTransport', () => {
         throw new TypeError('Failed to fetch');
       }) as unknown as typeof fetch
     );
-    expect(netErr).toContain('erişilemedi');
+    expect(netErr).toContain('Could not reach Supabase');
   });
 
   it('yeniden deneme beklemesi sırasında eski kanaldan gelen mükerrer CHANNEL_ERROR çağrılarını yoksayar', async () => {

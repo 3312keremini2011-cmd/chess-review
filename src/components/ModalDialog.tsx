@@ -115,7 +115,7 @@ export function ModalDialog({
         <button
           type="button"
           className="icon-btn modal-close-btn"
-          aria-label="Kapat"
+          aria-label="Close"
           onClick={() => {
             if (dialogRef.current) {
               void closeDialogSmoothly(dialogRef.current);

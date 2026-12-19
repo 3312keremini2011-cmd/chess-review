@@ -357,7 +357,7 @@ export function playGameEndSound(): void {
 }
 
 /* ============================================================
-   KOÇ LEVY ÖFKE YILDIRIMI, KIRMIZI LAZER & KORKU CEZA SESLERİ
+   EVIL COACH LIGHTNING RAGE, RED LASER & PUNISHMENT SFX
    ============================================================ */
 
 interface HorrorLoopNodes {
@@ -367,7 +367,7 @@ interface HorrorLoopNodes {
 let activeHorrorLoop: HorrorLoopNodes | null = null;
 
 /**
- * Kısa elektrik/yıldırım çatırtısı (Levy sarı yıldırım formuna geçtiğinde).
+ * Short electric crackle when Evil Coach enters lightning rage mode.
  */
 export function playLightningSnapSound(): void {
   if (!soundEnabled) return;
@@ -653,15 +653,15 @@ export function playHorrorFailureStinger(): void {
 }
 
 /* ============================================================
-   EVIL MITTENS (1 ELO) WEB AUDIO KEDİ SES EFEKTLERİ
+   200 ELO DEMON WEB AUDIO SYNTH SFX
    ============================================================ */
 
 /**
- * Harici ses dosyası gerektirmeyen kısa sentetik kedi miyavlaması.
- * - 'cute': Oyun başında masum görünümlü tatlı tını
- * - 'eerie': Büyük hata (blunder) veya mat anlarında tekinsiz/alaycı tını
+ * Synthetic demon cackle / imp chirp with zero external audio assets.
+ * - 'playful': Mischievous 200 Elo disguise chirp at match start
+ * - 'eerie': Dark distorted cackle on blunders and checkmates
  */
-export function playEvilMittensMeow(variant: 'cute' | 'eerie' = 'cute'): void {
+export function playDemonCackle(variant: 'playful' | 'eerie' = 'playful'): void {
   if (!soundEnabled) return;
   const ctx = getAudioContext();
   if (!ctx) return;
@@ -723,9 +723,9 @@ export function playEvilMittensMeow(variant: 'cute' | 'eerie' = 'cute'): void {
 }
 
 /**
- * Kedi-Fare fazına ilk girildiğinde çalan çok hafif, düşük frekanslı mırlama efekti.
+ * Low-frequency menacing synth rumble when the 200 Elo Demon activates Cat & Mouse phase.
  */
-export function playEvilMittensPurr(): void {
+export function playDemonGrowl(): void {
   if (!soundEnabled) return;
   const ctx = getAudioContext();
   if (!ctx) return;

@@ -15,7 +15,7 @@ import {
 export const APP_SETTINGS_STORAGE_KEY = 'chess_review_settings_v1';
 
 export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = {
-  boardTheme: 'amber',
+  boardTheme: 'midnight',
   pieceStyle: 'neo',
   showCoordinates: true,
   showLegalMoves: true,
@@ -26,12 +26,22 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = {
 };
 
 const VALID_BOARD_THEMES = new Set<BoardThemeId>([
+  'midnight',
+  'emerald',
   'amber',
-  'classic',
   'wood',
   'ocean',
-  'tournament',
+  'slate',
 ]);
+
+function normalizeBoardTheme(raw: unknown, fallback: BoardThemeId): BoardThemeId {
+  if (typeof raw !== 'string') return fallback;
+  if (raw === 'classic') return 'emerald';
+  if (raw === 'tournament') return 'slate';
+  return VALID_BOARD_THEMES.has(raw as BoardThemeId)
+    ? (raw as BoardThemeId)
+    : fallback;
+}
 
 const VALID_PIECE_STYLES = new Set<PieceStyleId>([
   'neo',
@@ -66,10 +76,7 @@ export function sanitizeAppSettings(
   }
 
   return {
-    boardTheme:
-      raw.boardTheme && VALID_BOARD_THEMES.has(raw.boardTheme)
-        ? raw.boardTheme
-        : fallback.boardTheme,
+    boardTheme: normalizeBoardTheme(raw.boardTheme, fallback.boardTheme),
     pieceStyle:
       raw.pieceStyle && VALID_PIECE_STYLES.has(raw.pieceStyle)
         ? raw.pieceStyle
@@ -102,8 +109,8 @@ export function sanitizeAppSettings(
 }
 
 /**
- * Kalıcı uygulama ayarlarını yükler; eski anahtarlarla (tahta teması, koordinat, ses)
- * geriye dönük uyumlu biçimde birleştirir.
+ * Loads persistent app settings and merges legacy keys (board theme, coordinates, sound)
+ * in a backward-compatible way.
  */
 export function loadAppSettings(
   profileSettings?: Partial<AppSettings>
@@ -136,7 +143,7 @@ export function loadAppSettings(
 }
 
 /**
- * Ayarları `localStorage` içine kaydeder ve eski tekil anahtarlar ile ses motorunu eşzamanlar.
+ * Saves settings to localStorage and syncs legacy individual keys + audio engine.
  */
 export function saveAppSettings(settings: AppSettings): void {
   const sanitized = sanitizeAppSettings(settings);
@@ -145,7 +152,7 @@ export function saveAppSettings(settings: AppSettings): void {
     try {
       storage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(sanitized));
     } catch {
-      // depolama kotası dolu olabilir
+      // Storage quota may be exceeded
     }
   }
   saveBoardTheme(sanitized.boardTheme);

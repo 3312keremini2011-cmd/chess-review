@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type {
+  BotOpponentType,
   GameMetadata,
   GameResult,
   PieceColor,
@@ -26,18 +27,15 @@ import {
   type OnlineChatMessage,
   type TransportConnectionStatus,
 } from '../extensions/transport';
-import type { CoachFeedback } from '../extensions/coach';
-import type { EvilMittensMood } from '../engine/evilMittensTaunts';
-import type { EvilMittensPlayStyle } from '../engine/evilMittensBrain';
+import type { DemonBotMood } from '../engine/demonBotTaunts';
+import type { DemonBotPlayStyle } from '../engine/demonBotBrain';
 import { MoveList } from './MoveList';
 import {
   EvalAdvantageGraph,
   ReviewBadgeBreakdown,
   ReviewSummary,
 } from './ReviewSummary';
-import { CoachCard, type BlunderPromptActions } from './CoachCard';
-import { EvilMittensCard } from './EvilMittensCard';
-import { GothamCoachAvatar } from './GothamCoachAvatar';
+import { EvilCoachAvatar } from './EvilCoachAvatar';
 import {
   BookIcon,
   ChatIcon,
@@ -55,7 +53,7 @@ import {
   UndoIcon,
 } from './Icons';
 
-export type BotOpponentType = 'bot' | 'coach' | 'evil_mittens';
+export type { BotOpponentType };
 
 export interface OnlineRoomInfo {
   roomCode: string;
@@ -73,13 +71,13 @@ export interface BotPanelInfo {
   sideChoice: BotSideChoice;
   playerColor: PieceColor;
   thinking: boolean;
-  evilMittensStyle?: EvilMittensPlayStyle;
+  demonBotStyle?: DemonBotPlayStyle;
 }
 
-export interface EvilMittensPanelInfo {
-  mood: EvilMittensMood;
+export interface DemonBotPanelInfo {
+  mood: DemonBotMood;
   tauntText: string;
-  playStyle: EvilMittensPlayStyle;
+  playStyle: DemonBotPlayStyle;
   telemetryBadge: string;
   searchDepth?: number | null;
   initializing?: boolean;
@@ -101,7 +99,6 @@ interface SidePanelProps {
   envWarning: string | null;
   onlineRoom: OnlineRoomInfo | null;
   botInfo: BotPanelInfo | null;
-  evilMittensInfo?: EvilMittensPanelInfo | null;
   timeControlId: TimeControlId;
   onlineRated: boolean;
   gameMetadata: GameMetadata | null;
@@ -114,17 +111,14 @@ interface SidePanelProps {
   moves: RecordedMove[];
   activePly: number;
   isReviewMode: boolean;
+  reviewTab: 'overview' | 'moves' | 'badges';
+  onSelectReviewTab: (tab: 'overview' | 'moves' | 'badges') => void;
   reviewDepth: SingleReviewDepth;
   reviewProgress: ReviewProgress;
   reviewResult: GameReviewResult | null;
-  activeReviewedMove: ReviewedMove | null;
-  coachFeedback?: CoachFeedback | null;
-  // Canlı Koç Levy maç props'ları
+  // Live Evil Coach props
   liveReviewedMoves?: ReviewedMove[] | null;
-  liveActiveReviewedMove?: ReviewedMove | null;
-  liveCoachFeedback?: CoachFeedback | null;
-  liveCoachEvaluating?: boolean;
-  blunderPrompt?: BlunderPromptActions | null;
+  hasBlunderPrompt?: boolean;
   punishmentPanel?: PunishmentPanelInfo | null;
   hintLoading: boolean;
   // Online multiplayer actions
@@ -138,7 +132,7 @@ interface SidePanelProps {
   onSelectLocalMode: () => void;
   onSelectBotMode: () => void;
   onChangeBotOpponentType: (type: BotOpponentType) => void;
-  onChangeEvilMittensStyle?: (style: EvilMittensPlayStyle) => void;
+  onChangeDemonBotStyle?: (style: DemonBotPlayStyle) => void;
   onChangeBotElo: (elo: BotElo) => void;
   onChangeBotSide: (side: BotSideChoice) => void;
   onCreateRoom: () => void;
@@ -159,6 +153,7 @@ interface SidePanelProps {
   onResign: () => void;
   onNewGame: () => void;
   onOpenPgn: () => void;
+  onShareReceipt?: () => void;
 }
 
 function legacyCopy(text: string): boolean {
@@ -180,25 +175,25 @@ function legacyCopy(text: string): boolean {
 }
 
 const CONNECTION_LABELS: Record<TransportConnectionStatus, string> = {
-  local: 'Yerel',
-  connecting: 'Bağlanıyor...',
-  waiting: 'Rakip bekleniyor',
-  connected: 'Rakip bağlı',
-  error: 'Bağlantı hatası',
-  disconnected: 'Bağlantı kesildi',
+  local: 'Local',
+  connecting: 'Connecting...',
+  waiting: 'Waiting for opponent',
+  connected: 'Opponent connected',
+  error: 'Connection error',
+  disconnected: 'Disconnected',
 };
 
 const BOT_SIDE_OPTIONS: ReadonlyArray<{ id: BotSideChoice; label: string }> = [
-  { id: 'w', label: 'Beyaz' },
-  { id: 'b', label: 'Siyah' },
-  { id: 'random', label: 'Rastgele' },
+  { id: 'w', label: 'White' },
+  { id: 'b', label: 'Black' },
+  { id: 'random', label: 'Random' },
 ];
 
 const QUICK_CHAT_PHRASES = [
-  'İyi oyunlar!',
-  'Güzel hamle!',
-  'Tebrikler!',
-  'Rövanş?',
+  'Good luck!',
+  'Nice move!',
+  'GG!',
+  'Rematch?',
 ];
 
 export function SidePanel({
@@ -207,29 +202,25 @@ export function SidePanel({
   envWarning,
   onlineRoom,
   botInfo,
-  evilMittensInfo,
   timeControlId,
   onlineRated,
   gameMetadata,
   detectedOpening,
-  whiteName = 'Beyaz',
-  blackName = 'Siyah',
+  whiteName = 'White',
+  blackName = 'Black',
   turn,
   resignSide,
   gameResult,
   moves,
   activePly,
   isReviewMode,
+  reviewTab,
+  onSelectReviewTab,
   reviewDepth,
   reviewProgress,
   reviewResult,
-  activeReviewedMove,
-  coachFeedback,
   liveReviewedMoves,
-  liveActiveReviewedMove,
-  liveCoachFeedback,
-  liveCoachEvaluating = false,
-  blunderPrompt,
+  hasBlunderPrompt = false,
   punishmentPanel,
   hintLoading,
   incomingDrawOffer,
@@ -242,7 +233,7 @@ export function SidePanel({
   onSelectLocalMode,
   onSelectBotMode,
   onChangeBotOpponentType,
-  onChangeEvilMittensStyle,
+  onChangeDemonBotStyle,
   onChangeBotElo,
   onChangeBotSide,
   onCreateRoom,
@@ -263,6 +254,7 @@ export function SidePanel({
   onResign,
   onNewGame,
   onOpenPgn,
+  onShareReceipt,
 }: SidePanelProps) {
   const roomInputId = useId();
   const roomHintId = useId();
@@ -276,9 +268,6 @@ export function SidePanel({
   const [roomSubmitError, setRoomSubmitError] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState('');
-  const [reviewTab, setReviewTab] = useState<'overview' | 'moves' | 'badges'>(
-    'moves'
-  );
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
     'idle'
@@ -286,16 +275,6 @@ export function SidePanel({
   const [copyMessage, setCopyMessage] = useState('');
   const copyTimerRef = useRef<number | null>(null);
   const lastCopyAnnouncementRef = useRef('');
-
-  useEffect(() => {
-    if (!isReviewMode) {
-      setReviewTab('moves');
-    } else {
-      // İnceleme açıldığında ilk hamle seçiliyse doğrudan 2. görsel (İncele) görünümü
-      setReviewTab(activePly > 0 ? 'moves' : 'overview');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReviewMode]);
 
   useEffect(() => {
     if (gameMode === 'online' || gameMode === 'bot') {
@@ -317,41 +296,41 @@ export function SidePanel({
     };
   }, []);
 
-  // Ceza Modu (Hayır denildiğinde 5 adet 1-2 hamlede mat bulmacası)
+  // Punishment Gauntlet Mode (5 mate-in-1/2 puzzles after declining takeback)
   if (punishmentPanel?.active) {
-    const colorLabel = punishmentPanel.turnColor === 'w' ? 'Beyaz' : 'Siyah';
+    const colorLabel = punishmentPanel.turnColor === 'w' ? 'White' : 'Black';
     return (
       <aside
         className="side-panel side-panel--punishment"
-        aria-label="Koç Levy Ceza Bulmacaları"
+        aria-label="Evil Coach Punishment Puzzles"
       >
         <header className="panel-header punishment-header">
           <div className="panel-title-row">
-            <h2 className="panel-title">CEZA SINAVI</h2>
+            <h2 className="panel-title">PUNISHMENT TRIAL</h2>
             <span className="mode-pill punishment-pill">
               {punishmentPanel.currentIndex + 1} / {punishmentPanel.totalPuzzles}
             </span>
           </div>
           <div className="status-line">
-            {colorLabel} oynar · 1-2 hamlede matı bul
+            {colorLabel} to move · Find mate in 1–2
           </div>
         </header>
 
         <div className="punishment-panel-body">
           <div className="punishment-avatar-stage">
             <div className="punishment-avatar-ring">
-              <GothamCoachAvatar mood="rage_lightning" size={118} />
+              <EvilCoachAvatar mood="rage_lightning" size={118} />
             </div>
             <div className="punishment-speech">
-              <strong>BLUNDER&apos;IN BEDELİNİ ÖDE!</strong>
+              <strong>PAY FOR THAT BLUNDER!</strong>
               <p>
-                Önünde 5 mat bulmacası var. Hepsini hatasız çözersen önceki
-                pozisyonuna dönersin. Tek bir yanlış hamle... affedilmez.
+                5 mate puzzles stand between you and your board. Solve them all
+                flawlessly to return. One wrong move... no mercy.
               </p>
             </div>
           </div>
 
-          <div className="punishment-progress-dots" aria-label="Bulmaca ilerlemesi">
+          <div className="punishment-progress-dots" aria-label="Puzzle progress">
             {Array.from({ length: punishmentPanel.totalPuzzles }).map((_, i) => (
               <span
                 key={i}
@@ -369,12 +348,12 @@ export function SidePanel({
           </div>
 
           <div className="punishment-meta-card">
-            <span className="punishment-meta-label">AKTİF BULMACA</span>
+            <span className="punishment-meta-label">ACTIVE PUZZLE</span>
             <strong className="punishment-meta-title">
               {punishmentPanel.puzzleTitle}
             </strong>
             <span className="punishment-meta-theme">
-              {punishmentPanel.puzzleTheme} · {colorLabel} taşlarla mat et
+              {punishmentPanel.puzzleTheme} · Checkmate as {colorLabel}
             </span>
           </div>
         </div>
@@ -385,7 +364,7 @@ export function SidePanel({
             className="btn btn-danger"
             onClick={punishmentPanel.onGiveUp}
           >
-            Çözemedim (Pes Et)
+            Give Up
           </button>
         </div>
       </aside>
@@ -398,38 +377,38 @@ export function SidePanel({
     reviewProgress.status === 'analyzing';
   const isPlayingCoach =
     !isReviewMode && gameMode === 'bot' && botInfo?.opponentType === 'coach';
-  const isPlayingEvilMittens =
+  const isPlayingDemon =
     !isReviewMode &&
     gameMode === 'bot' &&
-    botInfo?.opponentType === 'evil_mittens';
+    botInfo?.opponentType === 'demon';
 
   const statusText = (() => {
-    if (blunderPrompt) return 'Blunder tespit edildi — kararını ver!';
+    if (hasBlunderPrompt) return 'Blunder detected — make your choice!';
     if (isFinished) return gameResult.message;
     if (gameMode === 'bot' && botInfo) {
-      if (botInfo.opponentType === 'evil_mittens') {
+      if (botInfo.opponentType === 'demon') {
         if (botInfo.thinking || turn !== botInfo.playerColor) {
-          return 'Evil Mittens düşünüyor (1 ELO)...';
+          return '200 Elo Demon is calculating...';
         }
-        const colorLabel = botInfo.playerColor === 'w' ? 'Beyaz' : 'Siyah';
-        return `Sıra sende (${colorLabel})`;
+        const colorLabel = botInfo.playerColor === 'w' ? 'White' : 'Black';
+        return `Your turn (${colorLabel})`;
       }
       const oppName =
-        botInfo.opponentType === 'coach' ? 'Koç Levy' : 'Bot';
+        botInfo.opponentType === 'coach' ? 'Evil Coach' : 'Bot';
       if (botInfo.thinking || turn !== botInfo.playerColor) {
-        return `${oppName} düşünüyor (${botInfo.elo} ELO)...`;
+        return `${oppName} is thinking (${botInfo.elo} ELO)...`;
       }
-      const colorLabel = botInfo.playerColor === 'w' ? 'Beyaz' : 'Siyah';
-      return `Sıra sende (${colorLabel})`;
+      const colorLabel = botInfo.playerColor === 'w' ? 'White' : 'Black';
+      return `Your turn (${colorLabel})`;
     }
     if (gameMode === 'online' && onlineRoom) {
       const myTurn = turn === onlineRoom.playerColor;
-      const colorLabel = turn === 'w' ? 'Beyaz' : 'Siyah';
+      const colorLabel = turn === 'w' ? 'White' : 'Black';
       return myTurn
-        ? `Sıra sende (${colorLabel})`
-        : `Rakibin sırası (${colorLabel})`;
+        ? `Your turn (${colorLabel})`
+        : `Opponent's turn (${colorLabel})`;
     }
-    return turn === 'w' ? 'Sıra Beyazda' : 'Sıra Siyahta';
+    return turn === 'w' ? 'White to move' : 'Black to move';
   })();
 
   const progressPercent =
@@ -442,7 +421,7 @@ export function SidePanel({
   const visibleError =
     roomSubmitError ??
     (isInputInvalid
-      ? 'Oda kodu 5 harf veya rakamdan oluşmalıdır (ör. K7P3M).'
+      ? 'Room code must be 5 letters or digits (e.g. K7P3M).'
       : null);
 
   const handleOpenJoinForm = () => {
@@ -461,7 +440,7 @@ export function SidePanel({
     const normalized = normalizeRoomCode(roomInput);
     if (!isValidRoomCode(normalized)) {
       setRoomSubmitError(
-        'Oda kodu 5 harf veya rakamdan oluşmalıdır (ör. K7P3M).'
+        'Room code must be 5 letters or digits (e.g. K7P3M).'
       );
       return;
     }
@@ -481,7 +460,7 @@ export function SidePanel({
       window.clearTimeout(copyTimerRef.current);
     }
 
-    let message = ok ? 'Kopyalandı' : 'Kopyalanamadı';
+    let message = ok ? 'Copied' : 'Copy failed';
     if (message === lastCopyAnnouncementRef.current) {
       message += '\u00A0';
     }
@@ -512,22 +491,24 @@ export function SidePanel({
   };
 
   const modePillLabel = isReviewMode
-    ? 'Game Review'
+    ? 'Match Autopsy'
     : gameMetadata?.source === 'chesscom'
       ? 'Chess.com'
-      : gameMetadata?.source === 'pgn'
-        ? 'PGN Analiz'
-        : gameMode === 'online'
-          ? onlineRoom?.rated
-            ? 'Online · ELO'
-            : 'Online'
-          : gameMode === 'bot' && botInfo
-            ? botInfo.opponentType === 'evil_mittens'
-              ? 'Evil Mittens · 1'
-              : botInfo.opponentType === 'coach'
-                ? `Koç Levy · ${botInfo.elo}`
-                : `Bot · ${botInfo.elo}`
-            : 'Yerel Oyun';
+      : gameMetadata?.source === 'lichess'
+        ? 'Lichess'
+        : gameMetadata?.source === 'pgn'
+          ? 'PGN Import'
+          : gameMode === 'online'
+            ? onlineRoom?.rated
+              ? 'Online · Rated'
+              : 'Online'
+            : gameMode === 'bot' && botInfo
+              ? botInfo.opponentType === 'demon'
+                ? '200 Elo Demon'
+                : botInfo.opponentType === 'coach'
+                  ? `Evil Coach · ${botInfo.elo}`
+                  : `Bot · ${botInfo.elo}`
+              : 'Local Board';
 
   const openingBanner = detectedOpening
     ? `${detectedOpening.eco} · ${detectedOpening.name}`
@@ -545,19 +526,19 @@ export function SidePanel({
     <aside
       className={`side-panel${isReviewMode ? ' is-review-mode' : ''}${
         isPlayingCoach ? ' is-live-coach' : ''
-      }${isPlayingEvilMittens ? ' is-evil-mittens' : ''}`}
-      aria-label="Oyun ve analiz paneli"
+      }${isPlayingDemon ? ' is-demon-bot' : ''}`}
+      aria-label="Game and analysis panel"
     >
       <header className="panel-header">
         <div className="panel-title-row">
           <h2 className="panel-title">
             {isReviewMode
-              ? 'Game Review'
-              : isPlayingEvilMittens
-                ? 'Evil Mittens'
+              ? 'Match Autopsy'
+              : isPlayingDemon
+                ? '200 Elo Demon'
                 : isPlayingCoach
-                  ? 'Koç Levy Maçı'
-                  : 'Oyun Paneli'}
+                  ? 'Evil Coach Match'
+                  : 'Match Controls'}
           </h2>
           <div className="panel-header-actions">
             <span
@@ -566,8 +547,8 @@ export function SidePanel({
                   ? ' review'
                   : gameMode === 'online'
                     ? ' online'
-                    : isPlayingEvilMittens
-                      ? ' bot evil-mittens'
+                    : isPlayingDemon
+                      ? ' bot demon-bot'
                       : gameMode === 'bot'
                         ? ' bot'
                         : ''
@@ -584,60 +565,31 @@ export function SidePanel({
         )}
       </header>
 
-      {/* GAME REVIEW: 1. Görsel (Özet) ve 2. Görsel (İncele — Koça Geniş Alan!) */}
+      {/* Match Autopsy summary (Evil Coach renders standalone ABOVE SidePanel) */}
       {isReviewMode && reviewResult && (
         <ReviewSummary
           review={reviewResult}
           reviewDepth={reviewDepth}
           isReanalyzing={isAnalyzing}
-          activeReviewedMove={activeReviewedMove}
           activePly={activePly}
           totalMoves={moves.length}
-          coachFeedback={coachFeedback}
-          openingName={openingBanner}
           whiteName={whiteName}
           blackName={blackName}
           activeTab={reviewTab}
-          onSelectTab={setReviewTab}
+          onSelectTab={onSelectReviewTab}
           onSelectDepth={onSelectReviewDepth}
           onSelectPly={onSelectPly}
+          onShareReceipt={onShareReceipt}
         />
-      )}
-
-      {/* CANLI KOÇ LEVY MAÇI: Koç konuşur, anlık analiz eder ve blunder sorusu sorar */}
-      {isPlayingCoach && (
-        <div className="live-coach-slot">
-          <CoachCard
-            activeReviewedMove={liveActiveReviewedMove ?? null}
-            coachFeedback={liveCoachFeedback ?? null}
-            openingName={openingBanner}
-            variant="live"
-            blunderPrompt={blunderPrompt}
-            statusPillText={
-              liveCoachEvaluating ? 'Analiz...' : undefined
-            }
-          />
-        </div>
-      )}
-
-      {/* EVIL MITTENS (1 ELO): Canlı Boss kartı */}
-      {isPlayingEvilMittens && evilMittensInfo && (
-        <div className="live-evil-mittens-slot">
-          <EvilMittensCard
-            mood={evilMittensInfo.mood}
-            tauntText={evilMittensInfo.tauntText}
-            playStyle={evilMittensInfo.playStyle}
-            thinking={Boolean(botInfo?.thinking)}
-            initializing={evilMittensInfo.initializing}
-            telemetryBadge={evilMittensInfo.telemetryBadge}
-            searchDepth={evilMittensInfo.searchDepth}
-          />
-        </div>
       )}
 
       {!isReviewMode && (
         <div className="mode-section">
-          <div className="mode-switcher" role="group" aria-label="Oyun modu">
+          <div
+            className={`mode-switcher${supabaseConfigured ? '' : ' mode-switcher--2col'}`}
+            role="group"
+            aria-label="Game mode"
+          >
             <button
               type="button"
               className={`mode-btn${
@@ -649,7 +601,7 @@ export function SidePanel({
                 onSelectLocalMode();
               }}
             >
-              Yerel
+              Local
             </button>
             <button
               type="button"
@@ -662,48 +614,52 @@ export function SidePanel({
                 onSelectBotMode();
               }}
             >
-              Bot / Koç
+              Bots
             </button>
-            <button
-              type="button"
-              className={`mode-btn${
-                gameMode === 'online' && onlineRoom?.playerColor === 'w'
-                  ? ' active'
-                  : ''
-              }`}
-              aria-pressed={
-                gameMode === 'online' && onlineRoom?.playerColor === 'w'
-              }
-              onClick={onCreateRoom}
-            >
-              Oda Kur
-            </button>
-            <button
-              type="button"
-              className={`mode-btn${
-                joinFormOpen ||
-                (gameMode === 'online' && onlineRoom?.playerColor === 'b')
-                  ? ' active'
-                  : ''
-              }`}
-              aria-pressed={
-                joinFormOpen ||
-                (gameMode === 'online' && onlineRoom?.playerColor === 'b')
-              }
-              onClick={handleOpenJoinForm}
-            >
-              Katıl
-            </button>
+            {supabaseConfigured && (
+              <>
+                <button
+                  type="button"
+                  className={`mode-btn${
+                    gameMode === 'online' && onlineRoom?.playerColor === 'w'
+                      ? ' active'
+                      : ''
+                  }`}
+                  aria-pressed={
+                    gameMode === 'online' && onlineRoom?.playerColor === 'w'
+                  }
+                  onClick={onCreateRoom}
+                >
+                  Host
+                </button>
+                <button
+                  type="button"
+                  className={`mode-btn${
+                    joinFormOpen ||
+                    (gameMode === 'online' && onlineRoom?.playerColor === 'b')
+                      ? ' active'
+                      : ''
+                  }`}
+                  aria-pressed={
+                    joinFormOpen ||
+                    (gameMode === 'online' && onlineRoom?.playerColor === 'b')
+                  }
+                  onClick={handleOpenJoinForm}
+                >
+                  Join
+                </button>
+              </>
+            )}
           </div>
 
           {gameMode === 'bot' && botInfo && !joinFormOpen && (
-            <div className="bot-strip" aria-label="Bot ve Koç ayarları">
+            <div className="bot-strip" aria-label="Bot and Coach settings">
               <div className="bot-row">
-                <span className="bot-label">Rakip</span>
+                <span className="bot-label">Opponent</span>
                 <div
                   className="bot-opponent-grid"
                   role="group"
-                  aria-label="Bot, Koç Levy veya Evil Mittens seçimi"
+                  aria-label="Choose Standard Bot, Evil Coach, or 200 Elo Demon"
                 >
                   <button
                     type="button"
@@ -713,7 +669,7 @@ export function SidePanel({
                     aria-pressed={botInfo.opponentType === 'bot'}
                     onClick={() => onChangeBotOpponentType('bot')}
                   >
-                    Standart Bot
+                    Engine Bot
                   </button>
                   <button
                     type="button"
@@ -723,27 +679,27 @@ export function SidePanel({
                     aria-pressed={botInfo.opponentType === 'coach'}
                     onClick={() => onChangeBotOpponentType('coach')}
                   >
-                    Koç Levy
+                    Evil Coach
                   </button>
                   <button
                     type="button"
-                    className={`bot-chip bot-chip--evil-mittens${
-                      botInfo.opponentType === 'evil_mittens' ? ' active' : ''
+                    className={`bot-chip bot-chip--demon${
+                      botInfo.opponentType === 'demon' ? ' active' : ''
                     }`}
-                    aria-pressed={botInfo.opponentType === 'evil_mittens'}
-                    onClick={() => onChangeBotOpponentType('evil_mittens')}
+                    aria-pressed={botInfo.opponentType === 'demon'}
+                    onClick={() => onChangeBotOpponentType('demon')}
                   >
-                    Evil Mittens
+                    200 Elo Demon
                   </button>
                 </div>
               </div>
-              {botInfo.opponentType !== 'evil_mittens' && (
+              {botInfo.opponentType !== 'demon' && (
                 <div className="bot-row">
                   <span className="bot-label">ELO</span>
                   <div
                     className="bot-elo-grid"
                     role="group"
-                    aria-label="Bot ELO seviyesi"
+                    aria-label="Bot Elo level"
                   >
                     {BOT_ELO_LEVELS.map((elo) => (
                       <button
@@ -759,55 +715,55 @@ export function SidePanel({
                   </div>
                 </div>
               )}
-              {botInfo.opponentType === 'evil_mittens' &&
+              {botInfo.opponentType === 'demon' &&
                 moves.length === 0 &&
-                onChangeEvilMittensStyle && (
+                onChangeDemonBotStyle && (
                   <div className="bot-row">
-                    <span className="bot-label">Tarz</span>
+                    <span className="bot-label">Style</span>
                     <div
                       className="evil-style-grid"
                       role="group"
-                      aria-label="Evil Mittens oyun tarzı (yalnızca maç başında seçilebilir)"
+                      aria-label="200 Elo Demon playstyle (selectable before move 1)"
                     >
                       <button
                         type="button"
                         className={`bot-chip bot-chip--evil-style${
-                          (botInfo.evilMittensStyle ?? 'cat_and_mouse') ===
+                          (botInfo.demonBotStyle ?? 'cat_and_mouse') ===
                           'cat_and_mouse'
                             ? ' active'
                             : ''
                         }`}
                         aria-pressed={
-                          (botInfo.evilMittensStyle ?? 'cat_and_mouse') ===
+                          (botInfo.demonBotStyle ?? 'cat_and_mouse') ===
                           'cat_and_mouse'
                         }
                         onClick={() =>
-                          onChangeEvilMittensStyle('cat_and_mouse')
+                          onChangeDemonBotStyle('cat_and_mouse')
                         }
                       >
-                        Kedi-Fare
+                        Cat &amp; Mouse
                       </button>
                       <button
                         type="button"
                         className={`bot-chip bot-chip--evil-style${
-                          botInfo.evilMittensStyle === 'ruthless'
+                          botInfo.demonBotStyle === 'ruthless'
                             ? ' active'
                             : ''
                         }`}
-                        aria-pressed={botInfo.evilMittensStyle === 'ruthless'}
-                        onClick={() => onChangeEvilMittensStyle('ruthless')}
+                        aria-pressed={botInfo.demonBotStyle === 'ruthless'}
+                        onClick={() => onChangeDemonBotStyle('ruthless')}
                       >
-                        Acımasız Hızlı Mat
+                        Ruthless Mate
                       </button>
                     </div>
                   </div>
                 )}
               <div className="bot-row">
-                <span className="bot-label">Taraf</span>
+                <span className="bot-label">Side</span>
                 <div
                   className="bot-side-grid"
                   role="group"
-                  aria-label="Oyuncu tarafı"
+                  aria-label="Player side"
                 >
                   {BOT_SIDE_OPTIONS.map((opt) => (
                     <button
@@ -827,12 +783,12 @@ export function SidePanel({
             </div>
           )}
 
-          {/* Süre Kontrolü & Puanlı ELO ayarı (Koç Levy canlı modunda kompakt tutalım; Evil Mittens'ta açık kalır) */}
+          {/* Time Control & Rated Online toggle */}
           {gameMode !== 'online' && !joinFormOpen && !isPlayingCoach && (
             <div className="time-control-strip">
               <div className="tc-row">
-                <span className="bot-label">Süre</span>
-                <div className="tc-grid" role="group" aria-label="Süre kontrolü">
+                <span className="bot-label">Clock</span>
+                <div className="tc-grid" role="group" aria-label="Time control">
                   {TIME_CONTROLS.map((tc) => (
                     <button
                       key={tc.id}
@@ -841,23 +797,25 @@ export function SidePanel({
                       aria-pressed={timeControlId === tc.id}
                       onClick={() => onChangeTimeControl(tc.id)}
                     >
-                      {tc.id === 'unlimited' ? 'Süresiz' : tc.label}
+                      {tc.id === 'unlimited' ? 'Unlimited' : tc.label}
                     </button>
                   ))}
                 </div>
               </div>
-              <label className="rated-toggle-row">
-                <input
-                  type="checkbox"
-                  checked={onlineRated}
-                  onChange={onToggleOnlineRated}
-                />
-                <span>Online odaları Puanlı (ELO) kur</span>
-              </label>
+              {supabaseConfigured && (
+                <label className="rated-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={onlineRated}
+                    onChange={onToggleOnlineRated}
+                  />
+                  <span>Host online rooms as Rated (ELO)</span>
+                </label>
+              )}
             </div>
           )}
 
-          {envWarning && gameMode !== 'bot' && (
+          {envWarning && supabaseConfigured && gameMode !== 'bot' && (
             <div className="env-warning" role="status" aria-live="polite">
               {envWarning}
             </div>
@@ -867,10 +825,10 @@ export function SidePanel({
             <form className="join-form" onSubmit={handleJoinSubmit} noValidate>
               <div className="join-field-header">
                 <label htmlFor={roomInputId} className="join-label">
-                  Oda Kodu
+                  Room Code
                 </label>
                 <span id={roomHintId} className="field-hint">
-                  5 haneli kod
+                  5-char code
                 </span>
               </div>
               <div className="join-input-row">
@@ -906,7 +864,7 @@ export function SidePanel({
                   type="submit"
                   className="btn btn-primary join-submit-btn"
                 >
-                  Katıl
+                  Join
                 </button>
               </div>
               {visibleError && (
@@ -918,10 +876,10 @@ export function SidePanel({
           )}
 
           {gameMode === 'online' && onlineRoom && (
-            <div className="room-strip" aria-label="Aktif oda bilgisi">
+            <div className="room-strip" aria-label="Active room details">
               <div className="room-strip-row">
                 <div className="room-code-group">
-                  <span className="room-label">Oda:</span>
+                  <span className="room-label">Room:</span>
                   <code id={roomCodeDisplayId} className="room-code-value">
                     {onlineRoom.roomCode}
                   </code>
@@ -929,7 +887,7 @@ export function SidePanel({
                     <button
                       type="button"
                       className="icon-btn copy-btn"
-                      aria-label="Oda kodunu kopyala"
+                      aria-label="Copy room code"
                       data-copied={copyState === 'copied' ? '' : undefined}
                       data-failed={copyState === 'failed' ? '' : undefined}
                       onClick={handleCopyRoomCode}
@@ -957,7 +915,7 @@ export function SidePanel({
                 >
                   <ChatIcon size={12} />
                   <span>
-                    Sohbet
+                    Chat
                     {chatMessages.length > 0 ? ` (${chatMessages.length})` : ''}
                   </span>
                 </button>
@@ -971,7 +929,7 @@ export function SidePanel({
                   {onlineRoom.status === 'connecting' && onlineRoom.errorMessage
                     ? onlineRoom.errorMessage
                     : CONNECTION_LABELS[onlineRoom.status]}
-                  {onlineRoom.rated ? ' · Puanlı ELO' : ' · Dostluk'}
+                  {onlineRoom.rated ? ' · Rated ELO' : ' · Casual'}
                 </span>
               </div>
               {onlineRoom.status === 'error' && onlineRoom.errorMessage && (
@@ -986,30 +944,30 @@ export function SidePanel({
                   className="btn room-retry-btn"
                   onClick={onRetryConnection}
                 >
-                  Tekrar Dene
+                  Retry Connection
                 </button>
               )}
             </div>
           )}
 
-          {/* Gelen beraberlik veya rövanş teklifi */}
+          {/* Incoming draw or rematch offers */}
           {incomingDrawOffer && !isFinished && (
             <div className="offer-banner" role="status">
-              <span>Rakip beraberlik teklif etti</span>
+              <span>Opponent offered a draw</span>
               <div className="offer-actions">
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
                   onClick={() => onRespondDraw(true)}
                 >
-                  Kabul
+                  Accept
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
                   onClick={() => onRespondDraw(false)}
                 >
-                  Reddet
+                  Decline
                 </button>
               </div>
             </div>
@@ -1017,23 +975,23 @@ export function SidePanel({
 
           {incomingRematchOffer && isFinished && (
             <div className="offer-banner" role="status">
-              <span>Rakip rövanş teklif etti</span>
+              <span>Opponent offered a rematch</span>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 onClick={onAcceptRematch}
               >
-                Rövanşı Kabul Et
+                Accept Rematch
               </button>
             </div>
           )}
 
-          {/* Online oda sohbeti */}
+          {/* Online room chat */}
           {gameMode === 'online' && chatOpen && (
             <div className="room-chat-box">
               <div className="room-chat-messages">
                 {chatMessages.length === 0 ? (
-                  <div className="chat-empty">Henüz mesaj yok.</div>
+                  <div className="chat-empty">No messages yet.</div>
                 ) : (
                   chatMessages.map((m) => (
                     <div key={m.id} className="chat-line">
@@ -1056,7 +1014,7 @@ export function SidePanel({
               </div>
               <form className="chat-form" onSubmit={handleChatSubmit}>
                 <label htmlFor={chatInputId} className="sr-only">
-                  Mesaj yaz
+                  Write a message
                 </label>
                 <input
                   id={chatInputId}
@@ -1064,11 +1022,11 @@ export function SidePanel({
                   className="text-input chat-input"
                   value={chatDraft}
                   onChange={(e) => setChatDraft(e.target.value)}
-                  placeholder="Mesaj yaz..."
+                  placeholder="Write a message..."
                   maxLength={240}
                 />
                 <button type="submit" className="btn btn-sm btn-primary">
-                  Gönder
+                  Send
                 </button>
               </form>
             </div>
@@ -1076,17 +1034,17 @@ export function SidePanel({
         </div>
       )}
 
-      {/* Sabit yükseklikli açılış şeridi (İnceleme modunda yer kazanmak için yalnızca oyun modunda gösterilir) */}
+      {/* Fixed-height opening banner during play */}
       {!isReviewMode && (
         <div
           className={`opening-banner${openingBanner ? ' has-opening' : ''}`}
-          title={openingBanner ?? 'Standart Başlangıç'}
+          title={openingBanner ?? 'Starting Position'}
         >
           <span className="opening-icon">
             <BookIcon size={13} />
           </span>
           <span className="opening-text">
-            {openingBanner ?? 'Başlangıç Konumu'}
+            {openingBanner ?? 'Starting Position'}
           </span>
         </div>
       )}
@@ -1096,10 +1054,10 @@ export function SidePanel({
           <div className="progress-meta">
             <span>
               {reviewProgress.status === 'loading_engine'
-                ? 'Stockfish WASM yükleniyor...'
-                : `Analiz ediliyor · D${reviewProgress.depth ?? reviewDepth} (${reviewProgress.current}/${reviewProgress.total})`}
+                ? 'Booting Stockfish WASM...'
+                : `Analyzing · D${reviewProgress.depth ?? reviewDepth} (${reviewProgress.current}/${reviewProgress.total})`}
             </span>
-            <span className="mono">%{progressPercent}</span>
+            <span className="mono">{progressPercent}%</span>
           </div>
           <div className="progress-track">
             <div
@@ -1108,7 +1066,7 @@ export function SidePanel({
             />
           </div>
           <button type="button" className="btn btn-sm" onClick={onCancelReview}>
-            Analizi İptal Et
+            Cancel Analysis
           </button>
         </div>
       )}
@@ -1116,12 +1074,12 @@ export function SidePanel({
       {reviewProgress.status === 'error' && reviewProgress.error && (
         <div className="review-banner" role="alert">
           <div className="status-line">
-            Analiz hatası: {reviewProgress.error}
+            Analysis error: {reviewProgress.error}
           </div>
         </div>
       )}
 
-      {/* Orta Alan: Özet Rozet Tablosu veya Hamle Listesi (İncelemede daha kompakt!) */}
+      {/* Center area: Badge breakdown or Move list */}
       {isReviewMode &&
       reviewResult &&
       (reviewTab === 'badges' || reviewTab === 'overview') ? (
@@ -1145,7 +1103,7 @@ export function SidePanel({
         </div>
       )}
 
-      {/* 2. Görsel: Hamle Listesinin Hemen Altında Kompakt Avantaj Grafiği */}
+      {/* Compact Advantage Graph under Move List in Inspect tab */}
       {isReviewMode && reviewResult && reviewTab === 'moves' && (
         <div className="review-bottom-graph">
           <EvalAdvantageGraph
@@ -1157,37 +1115,37 @@ export function SidePanel({
         </div>
       )}
 
-      {/* 1. Görsel: Özet Görünümünde Büyük "İncelemeyi Başlat" CTA */}
+      {/* Summary tab primary CTA */}
       {isReviewMode && reviewResult && reviewTab === 'overview' && (
         <div className="review-overview-cta-bar">
           <button
             type="button"
             className="btn btn-primary review-start-cta"
             onClick={() => {
-              setReviewTab('moves');
+              onSelectReviewTab('moves');
               if (activePly === 0 && moves.length > 0) {
                 onSelectPly(1);
               }
             }}
           >
-            İncelemeyi Başlat
+            Inspect Moves
           </button>
         </div>
       )}
 
-      {/* Masaüstü Hamle Gezinme Çubuğu (Chess.com 2. görsel alt gezinme düğmeleri) */}
+      {/* Desktop Move Navigation Bar */}
       {(!isReviewMode || reviewTab !== 'overview') && (
         <div
           className="nav-bar desktop-nav-bar"
-          aria-label="Hamle gezinme kontrolleri"
+          aria-label="Move navigation controls"
         >
           <button
             type="button"
             className="btn btn-nav"
             onClick={() => onSelectPly(0)}
             disabled={moves.length === 0 || activePly <= 0}
-            title="Başlangıç (Home)"
-            aria-label="İlk konuma git"
+            title="Start (Home)"
+            aria-label="Go to starting position"
           >
             <FirstMoveIcon size={16} />
           </button>
@@ -1196,8 +1154,8 @@ export function SidePanel({
             className="btn btn-nav"
             onClick={() => onSelectPly(Math.max(0, activePly - 1))}
             disabled={moves.length === 0 || activePly <= 0}
-            title="Önceki hamle (←)"
-            aria-label="Önceki hamle"
+            title="Previous move (←)"
+            aria-label="Previous move"
           >
             <PrevMoveIcon size={17} />
           </button>
@@ -1206,8 +1164,8 @@ export function SidePanel({
             className="btn btn-nav"
             onClick={() => onSelectPly(Math.min(moves.length, activePly + 1))}
             disabled={moves.length === 0 || activePly >= moves.length}
-            title="Sonraki hamle (→)"
-            aria-label="Sonraki hamle"
+            title="Next move (→)"
+            aria-label="Next move"
           >
             <NextMoveIcon size={17} />
           </button>
@@ -1216,8 +1174,8 @@ export function SidePanel({
             className="btn btn-nav"
             onClick={() => onSelectPly(moves.length)}
             disabled={moves.length === 0 || activePly >= moves.length}
-            title="Son hamle (End)"
-            aria-label="Son hamleye git"
+            title="Last move (End)"
+            aria-label="Go to last move"
           >
             <LastMoveIcon size={16} />
           </button>
@@ -1233,12 +1191,12 @@ export function SidePanel({
               onClick={onStartReview}
             >
               <ReviewIcon size={15} />
-              <span>Game Review</span>
+              <span>Match Autopsy</span>
             </button>
             <div
               className="depth-selector"
               role="group"
-              aria-label="Tek maç analiz derinliği"
+              aria-label="Single game analysis depth"
             >
               {SINGLE_REVIEW_DEPTHS.map((opt) => (
                 <button
@@ -1255,7 +1213,6 @@ export function SidePanel({
           </div>
         )}
 
-        {/* Yardımcı oyun aksiyonları: Review modunda kompakt Yeni Oyun + PGN; oyun modunda Geri Al + İpucu + PGN */}
         {isReviewMode ? (
           <div className="controls-row">
             <button
@@ -1264,13 +1221,13 @@ export function SidePanel({
               onClick={onNewGame}
             >
               <NewGameIcon size={13} />
-              <span>Yeni Oyun</span>
+              <span>New Game</span>
             </button>
             <button
               type="button"
               className="btn btn-sm btn-with-icon"
               onClick={onOpenPgn}
-              title="PGN indir veya yükle"
+              title="Import or export PGN"
             >
               <PgnIcon size={13} />
               <span>PGN</span>
@@ -1287,12 +1244,12 @@ export function SidePanel({
                   disabled={
                     moves.length === 0 ||
                     isReviewMode ||
-                    Boolean(blunderPrompt)
+                    hasBlunderPrompt
                   }
-                  title="Son hamleyi geri al"
+                  title="Undo last move"
                 >
                   <UndoIcon size={13} />
-                  <span>Geri Al</span>
+                  <span>Undo</span>
                 </button>
                 <button
                   type="button"
@@ -1302,18 +1259,18 @@ export function SidePanel({
                     isFinished ||
                     isReviewMode ||
                     hintLoading ||
-                    Boolean(blunderPrompt)
+                    hasBlunderPrompt
                   }
-                  title="Stockfish ipucu oku"
+                  title="Stockfish hint arrow"
                 >
                   <HintIcon size={13} />
-                  <span>{hintLoading ? 'Düşünüyor' : 'İpucu'}</span>
+                  <span>{hintLoading ? 'Thinking' : 'Hint'}</span>
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm btn-with-icon"
                   onClick={onOpenPgn}
-                  title="PGN indir veya yükle"
+                  title="Import or export PGN"
                 >
                   <PgnIcon size={13} />
                   <span>PGN</span>
@@ -1329,8 +1286,8 @@ export function SidePanel({
                     disabled={outgoingDrawOffer}
                   >
                     {outgoingDrawOffer
-                      ? 'Teklif Gönderildi'
-                      : 'Beraberlik Teklif Et'}
+                      ? 'Offer Sent'
+                      : 'Offer Draw'}
                   </button>
                 ) : (
                   <button
@@ -1340,8 +1297,8 @@ export function SidePanel({
                     disabled={outgoingRematchOffer}
                   >
                     {outgoingRematchOffer
-                      ? 'Rövanş Bekleniyor'
-                      : 'Rövanş Teklif Et'}
+                      ? 'Waiting...'
+                      : 'Offer Rematch'}
                   </button>
                 )}
                 <button
@@ -1358,7 +1315,7 @@ export function SidePanel({
             <div className="controls-row">
               {gameMode === 'online' ? (
                 <button type="button" className="btn" onClick={onLeaveRoom}>
-                  Odadan Çık
+                  Leave Room
                 </button>
               ) : (
                 <button
@@ -1367,7 +1324,7 @@ export function SidePanel({
                   onClick={onNewGame}
                 >
                   <NewGameIcon size={14} />
-                  <span>Yeni Oyun</span>
+                  <span>New Game</span>
                 </button>
               )}
               <button
@@ -1379,8 +1336,8 @@ export function SidePanel({
                 <FlagIcon size={13} />
                 <span>
                   {gameMode === 'online' || gameMode === 'bot'
-                    ? 'Pes Et'
-                    : `Pes Et (${resignSide === 'w' ? 'B' : 'S'})`}
+                    ? 'Resign'
+                    : `Resign (${resignSide === 'w' ? 'W' : 'B'})`}
                 </span>
               </button>
             </div>

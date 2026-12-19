@@ -75,19 +75,19 @@ export class ChessComApiError extends Error {
   }
 }
 
-const MONTH_NAMES_TR = [
-  'Ocak',
-  'Şubat',
-  'Mart',
-  'Nisan',
-  'Mayıs',
-  'Haziran',
-  'Temmuz',
-  'Ağustos',
-  'Eylül',
-  'Ekim',
-  'Kasım',
-  'Aralık',
+const MONTH_NAMES_EN = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
 const profileCache = new Map<string, ChessComProfile>();
@@ -116,7 +116,7 @@ export function parseArchiveEntry(url: string): ChessComArchiveEntry {
   const match = url.match(/\/games\/(\d{4})\/(\d{2})$/);
   const year = match ? Number(match[1]) : 0;
   const month = match ? Number(match[2]) : 1;
-  const monthName = MONTH_NAMES_TR[month - 1] ?? String(month);
+  const monthName = MONTH_NAMES_EN[month - 1] ?? String(month);
   return {
     url,
     year,
@@ -142,7 +142,7 @@ export function getChessComGameOutcome(
     return {
       userColor: isWhite ? 'w' : 'b',
       outcome: 'win',
-      label: 'Kazandı',
+      label: 'Win',
     };
   }
 
@@ -158,21 +158,21 @@ export function getChessComGameOutcome(
     return {
       userColor: isWhite ? 'w' : 'b',
       outcome: 'draw',
-      label: 'Berabere',
+      label: 'Draw',
     };
   }
 
   return {
     userColor: isWhite ? 'w' : 'b',
     outcome: 'loss',
-    label: 'Kaybetti',
+    label: 'Loss',
   };
 }
 
 export function formatUnixDate(unixSeconds: number): string {
   if (!unixSeconds || !Number.isFinite(unixSeconds)) return '—';
   try {
-    return new Intl.DateTimeFormat('tr-TR', {
+    return new Intl.DateTimeFormat('en-US', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -201,27 +201,27 @@ async function fetchJson<T>(
       throw err;
     }
     throw new ChessComApiError(
-      'Chess.com sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin.'
+      'Could not reach Chess.com servers. Check your internet connection.'
     );
   }
 
   if (response.status === 404) {
     throw new ChessComApiError(
-      'Chess.com kullanıcısı bulunamadı. Kullanıcı adını kontrol edin.',
+      'Chess.com player not found. Double-check the username.',
       404
     );
   }
 
   if (response.status === 429) {
     throw new ChessComApiError(
-      'Chess.com API istek sınırına ulaşıldı. Birkaç saniye sonra tekrar deneyin.',
+      'Chess.com API rate limit reached. Try again in a few seconds.',
       429
     );
   }
 
   if (!response.ok) {
     throw new ChessComApiError(
-      `Chess.com API hatası (HTTP ${response.status}).`,
+      `Chess.com API error (HTTP ${response.status}).`,
       response.status
     );
   }
@@ -253,7 +253,7 @@ export async function fetchChessComProfile(
 ): Promise<ChessComProfile> {
   const username = normalizeChessComUsername(rawUsername);
   if (!username) {
-    throw new ChessComApiError('Lütfen bir Chess.com kullanıcı adı girin.');
+    throw new ChessComApiError('Please enter a Chess.com username.');
   }
 
   const cached = profileCache.get(username);
@@ -348,7 +348,7 @@ export async function fetchChessComArchives(
   const entries = rawList
     .filter((u): u is string => typeof u === 'string')
     .map(parseArchiveEntry)
-    .reverse(); // En yeni ay ilk sırada
+    .reverse(); // Newest month first
 
   archivesCache.set(username, entries);
   return entries;
@@ -391,13 +391,13 @@ export async function fetchChessComMonthGames(
       eco: typeof g.eco === 'string' ? g.eco : undefined,
       white: {
         username:
-          typeof whiteRaw.username === 'string' ? whiteRaw.username : 'Beyaz',
+          typeof whiteRaw.username === 'string' ? whiteRaw.username : 'White',
         rating: typeof whiteRaw.rating === 'number' ? whiteRaw.rating : 0,
         result: typeof whiteRaw.result === 'string' ? whiteRaw.result : '',
       },
       black: {
         username:
-          typeof blackRaw.username === 'string' ? blackRaw.username : 'Siyah',
+          typeof blackRaw.username === 'string' ? blackRaw.username : 'Black',
         rating: typeof blackRaw.rating === 'number' ? blackRaw.rating : 0,
         result: typeof blackRaw.result === 'string' ? blackRaw.result : '',
       },
@@ -418,7 +418,7 @@ export async function fetchChessComMonthGames(
 }
 
 export interface FetchRecentGamesOptions {
-  /** Zaten yüklenmiş arşiv listesi (verilmezse API'den çekilir) */
+  /** Pre-fetched archive list (fetched automatically if omitted) */
   archives?: ReadonlyArray<ChessComArchiveEntry>;
   timeClassFilter?: string;
   signal?: AbortSignal;
@@ -427,8 +427,8 @@ export interface FetchRecentGamesOptions {
 }
 
 /**
- * Seçilen Chess.com oyuncusunun en yeni aylardan geriye doğru son `targetCount` (2–1000)
- * standart satranç (`rules === 'chess'`, PGN'li) maçını toplar.
+ * Collects the most recent `targetCount` (2–1000) standard chess games
+ * (`rules === 'chess'` with PGN) walking backwards through monthly archives.
  */
 export async function fetchRecentChessComGames(
   rawUsername: string,
@@ -448,7 +448,7 @@ export async function fetchRecentChessComGames(
 
   for (const archive of archiveList) {
     if (options.signal?.aborted) {
-      throw new DOMException('İstek iptal edildi', 'AbortError');
+      throw new DOMException('Request aborted', 'AbortError');
     }
     if (collected.length >= safeTarget) break;
 
@@ -496,7 +496,7 @@ export function saveRecentChessComSearch(username: string): string[] {
   try {
     window.localStorage?.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
   } catch {
-    // storage kapalı olabilir
+    // localStorage may be unavailable
   }
   return next;
 }

@@ -18,7 +18,7 @@ import {
 } from '../engine/coachLive';
 
 /**
- * Koçun anlık yüz ifadesini ve görsel tepkisini belirleyen ruh hali.
+ * Facial expression & visual aura mood for Evil Coach.
  */
 export type CoachMood =
   | 'welcome'
@@ -36,54 +36,19 @@ export type CoachMood =
   | 'rage_laser';
 
 /**
- * Konuşma balonunda sesli olarak oynatılacak özel video klipleri.
+ * Optional kinetic celebration tag shown inside the Evil Coach card (zero copyrighted media).
  */
-export type CoachVideoClip = 'rook-sacrifice' | 'brilliant-edit' | null;
-
-export interface CoachVideoAsset {
-  src: string;
-  poster: string;
-  badgeText: string;
-  title: string;
-  width: number;
-  height: number;
-}
-
-export const COACH_VIDEO_ASSETS: Record<
-  Exclude<CoachVideoClip, null>,
-  CoachVideoAsset
-> = {
-  'rook-sacrifice': {
-    src: '/media/the-rook-edit.mp4',
-    poster: '/media/the-rook-edit-poster.jpg',
-    badgeText: 'THE ROOOOK!!',
-    title: 'Kale Fedası — The Rook Edit',
-    width: 720,
-    height: 720,
-  },
-  'brilliant-edit': {
-    src: '/media/gotham-chess-edit.mp4',
-    poster: '/media/gotham-chess-edit-poster.jpg',
-    badgeText: 'PARLAK HAMLE!!',
-    title: 'Parlak Hamle — GothamChess Edit',
-    width: 960,
-    height: 720,
-  },
-};
+export type CoachHypeTag = 'rook-sacrifice' | 'brilliant-sacrifice' | null;
 
 export interface CoachFeedback {
   headline: string;
   comment: string;
   tip?: string;
   mood: CoachMood;
-  videoClip: CoachVideoClip;
+  hypeTag: CoachHypeTag;
   isRookSacrifice: boolean;
 }
 
-/**
- * Türkçe satranç koçu yorum motoru (kural tabanlı veya LLM)
- * için standart bağlam ve sağlayıcı arayüzü.
- */
 export interface MoveAnalysisContext {
   ply: number;
   san: string;
@@ -111,39 +76,25 @@ export interface CoachCommentaryProvider {
   ): Promise<CoachFeedback | null> | CoachFeedback | null;
 }
 
-/** İlk prototipte metin yorumu üretmeyen boş adaptör */
 export const nullCoachProvider: CoachCommentaryProvider = {
   id: 'none',
   getComment: () => null,
   getFeedback: () => null,
 };
 
-const PIECE_NAME_TR: Record<PieceType, string> = {
-  p: 'piyon',
-  n: 'at',
-  b: 'fil',
-  r: 'kale',
-  q: 'vezir',
-  k: 'şah',
+const PIECE_NAME_EN: Record<PieceType, string> = {
+  p: 'pawn',
+  n: 'knight',
+  b: 'bishop',
+  r: 'rook',
+  q: 'queen',
+  k: 'king',
 };
 
-const PIECE_ACCUSATIVE_TR: Record<PieceType, string> = {
-  p: 'piyonu',
-  n: 'atı',
-  b: 'fili',
-  r: 'kaleyi',
-  q: 'veziri',
-  k: 'şahı',
-};
-
-const PIECE_GENITIVE_TR: Record<PieceType, string> = {
-  p: 'piyonun',
-  n: 'atın',
-  b: 'filin',
-  r: 'kalenin',
-  q: 'vezirin',
-  k: 'şahın',
-};
+function capitalize(word: string): string {
+  if (!word) return word;
+  return word[0].toUpperCase() + word.slice(1);
+}
 
 function pickVariant<T>(items: readonly T[], seed: string): T {
   let hash = 2166136261;
@@ -165,7 +116,11 @@ function getMoverColor(ctx: MoveAnalysisContext): PieceColor {
 }
 
 function mateForMover(score: EvalScore, color: PieceColor): number | null {
-  if (score.type !== 'mate' || !Number.isFinite(score.value) || score.value === 0) {
+  if (
+    score.type !== 'mate' ||
+    !Number.isFinite(score.value) ||
+    score.value === 0
+  ) {
     return null;
   }
   return color === 'w' ? score.value : -score.value;
@@ -250,7 +205,9 @@ function analyzeTacticalSignals(ctx: MoveAnalysisContext): TacticalSignals {
   const movedPiece: PieceType = recorded?.piece ?? inferPieceFromSan(ctx.san);
   const toSquare =
     recorded?.to ??
-    (ctx.uci && ctx.uci.length >= 4 ? (ctx.uci.slice(2, 4) as Square) : undefined);
+    (ctx.uci && ctx.uci.length >= 4
+      ? (ctx.uci.slice(2, 4) as Square)
+      : undefined);
 
   const winBefore =
     ctx.winBeforeMover ??
@@ -304,10 +261,10 @@ function analyzeTacticalSignals(ctx: MoveAnalysisContext): TacticalSignals {
     isEndgame = nonPawnMaterial <= 14;
 
     if (oppKingSquare && chessAfter.inCheck()) {
-      isDoubleCheck = chessAfter.attackers(oppKingSquare, moverColor).length >= 2;
+      isDoubleCheck =
+        chessAfter.attackers(oppKingSquare, moverColor).length >= 2;
     }
 
-    // Çatal tespiti: oynanan taş rakibin en az iki değerli taşını/şahını tehdit ediyor mu?
     if (toSquare && !chessAfter.isGameOver()) {
       let attackedValuables = 0;
       let attackedHeavyOrKing = false;
@@ -332,7 +289,6 @@ function analyzeTacticalSignals(ctx: MoveAnalysisContext): TacticalSignals {
       isFork = attackedValuables >= 2 && attackedHeavyOrKing;
     }
 
-    // Hata / Büyük Hata durumunda boşta kalan en değerli dost taşı bul
     if (
       (ctx.classification === 'blunder' || ctx.classification === 'mistake') &&
       !chessAfter.isGameOver()
@@ -362,12 +318,9 @@ function analyzeTacticalSignals(ctx: MoveAnalysisContext): TacticalSignals {
       }
     }
   } catch {
-    // Sentetik/test FEN'lerde sessizce devam et
+    // Ignore synthetic FENs in unit tests
   }
 
-  // Gerçek Kale Fedası tespiti:
-  // 1) Parlak (!!) hamlede feda edilen taşlardan biri kale ise veya kale ile parlak hamle yapıldıysa
-  // 2) Harika (!) / En İyi (★) sınıflandırmasında geçerli/sağlam bir kale fedası yapıldıysa (örn. mat veya kazanan atak)
   const isBrilliantRookSac =
     ctx.classification === 'brilliant' &&
     (sacrificedPieces.includes('r') || movedPiece === 'r');
@@ -419,15 +372,12 @@ function analyzeTacticalSignals(ctx: MoveAnalysisContext): TacticalSignals {
 function formatBestTip(
   san: string,
   best?: string,
-  prefix = 'Daha güçlü devam yolu'
+  prefix = 'Stronger continuation'
 ): string | undefined {
   if (!best || best === san) return undefined;
   return `${prefix}: ${best}`;
 }
 
-/**
- * Bir ReviewedMove nesnesinden doğrudan zengin Koç bağlamı oluşturur.
- */
 export function buildCoachContextFromReviewedMove(
   reviewed: ReviewedMove,
   openingName?: string | null
@@ -453,7 +403,7 @@ export function buildCoachContextFromReviewedMove(
 }
 
 /**
- * Game Review başlangıç ekranı (ply === 0) için kişiselleştirilmiş Koç Levy özeti.
+ * Opening overview summary for Match Autopsy (ply === 0) delivered by Evil Coach.
  */
 export function getReviewWelcomeFeedback(
   review: GameReviewResult,
@@ -467,7 +417,7 @@ export function getReviewWelcomeFeedback(
 
   let rookSacMove: ReviewedMove | null = null;
   for (const rm of review.moves) {
-    const fb = evaluateTurkishCoachFeedback(
+    const fb = evaluateCoachFeedback(
       buildCoachContextFromReviewedMove(rm, openingName)
     );
     if (fb.isRookSacrifice) {
@@ -481,92 +431,90 @@ export function getReviewWelcomeFeedback(
   if (rookSacMove) {
     const moveLabel = `${rookSacMove.move.moveNumber}.${rookSacMove.move.color === 'b' ? '.. ' : ' '}${rookSacMove.move.san}`;
     return {
-      headline: 'Bu Maçta KALE FEDASI Var!',
-      comment: `Hazır ol! ${moveLabel} hamlesinde efsane bir kale fedası yakaladım. Hamleleri adım adım gez ve o ana mutlaka bak.`,
+      headline: 'ROOK SACRIFICE DETECTED!!',
+      comment: `Okay, I take back half the insults — ${moveLabel} was an actual tactical rook sacrifice. Step through the autopsy and relive that moment.`,
       tip: openingName
-        ? `Açılış: ${openingName}`
-        : 'İleri oku veya hamle listesiyle kritik anlara geç.',
+        ? `Opening: ${openingName}`
+        : 'Use the arrow keys or move list to jump straight to the fireworks.',
       mood: 'welcome',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
   if (totalBrilliants > 0) {
     return {
-      headline: `${totalBrilliants} Parlak Hamle Yakalandı!`,
-      comment: `Şapka çıkarıyorum! Bu maçta ${totalBrilliants} adet Parlak (!!) hamle var. Ortalama doğruluk %${avgAcc.toFixed(1)} — haydi hamle hamle inceleyelim.`,
+      headline: `${totalBrilliants} Brilliant ${totalBrilliants === 1 ? 'Move' : 'Moves'} Found!`,
+      comment: `Hold on — someone actually cooked here. ${totalBrilliants} Brilliant (!!) ${totalBrilliants === 1 ? 'move' : 'moves'} with ${avgAcc.toFixed(1)}% average accuracy. Let us see if it was genius or luck.`,
       tip: openingName
-        ? `Açılış: ${openingName}`
-        : 'Parlak hamleyi görmek için listeden seç veya sağ oka bas.',
+        ? `Opening: ${openingName}`
+        : 'Tap Next Move or click the eval chart to inspect the key moments.',
       mood: 'welcome',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
   if (avgAcc >= 86) {
     return {
-      headline: 'Büyükusta Seviyesinde Maç!',
-      comment: `Beyaz %${review.white.accuracy.toFixed(1)}, Siyah %${review.black.accuracy.toFixed(1)} doğrulukla çok temiz bir mücadele çıkarmış. Kritik kırılma anlarına yakından bakalım.`,
+      headline: 'Suspiciously Clean Game.',
+      comment: `White hit ${review.white.accuracy.toFixed(1)}% and Black hit ${review.black.accuracy.toFixed(1)}%. Rare sight around here — let us audit the critical turning points.`,
       tip:
         totalGreats > 0
-          ? `Maçta ${totalGreats} Harika (!) hamle bulunuyor.`
+          ? `${totalGreats} Great (!) moves spotted in this match.`
           : openingName
-            ? `Açılış: ${openingName}`
-            : 'Hamleleri incelemek için ileri okunu kullan.',
+            ? `Opening: ${openingName}`
+            : 'Press the right arrow to walk through move by move.',
       mood: 'welcome',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
   if (totalBlunders >= 4) {
     return {
-      headline: 'Tam Bir Aksiyon Maçı!',
-      comment: `Tahtada tam ${totalBlunders} büyük hata ve bolca heyecan vardı! İbrenin nereden nereye döndüğünü tek tek görelim.`,
+      headline: 'Certified Blunder Crime Scene.',
+      comment: `${totalBlunders} blunders on one chessboard?! This is not chess, this is piece charity. Let us inspect every single throw.`,
       tip: openingName
-        ? `Açılış: ${openingName}`
-        : 'Avantaj grafiğine tıklayarak kırılma anlarına zıplayabilirsin.',
+        ? `Opening: ${openingName}`
+        : 'Click the evaluation graph to jump straight to the disasters.',
       mood: 'welcome',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
   return {
-    headline: 'Koç Levy Analize Hazır!',
-    comment: `Maç taraması tamamlandı (Beyaz %${review.white.accuracy.toFixed(1)} · Siyah %${review.black.accuracy.toFixed(1)}). Her hamlenin arkasındaki fikri görmek için ileri okuna bas.`,
+    headline: 'Evil Coach Autopsy Ready.',
+    comment: `Stockfish scan finished (White ${review.white.accuracy.toFixed(1)}% · Black ${review.black.accuracy.toFixed(1)}%). Hit Next Move and let us roast every decision.`,
     tip: openingName
-      ? `Açılış: ${openingName}`
-      : 'Klavyeden sağ/sol ok tuşlarıyla hızla gezebilirsin.',
+      ? `Opening: ${openingName}`
+      : 'Use Left/Right arrow keys to step through moves fast.',
     mood: 'welcome',
-    videoClip: null,
+    hypeTag: null,
     isRookSacrifice: false,
   };
 }
 
 /**
- * Zengin, GothamChess tarzı kural tabanlı Türkçe Koç geri bildirim üreticisi.
+ * Deterministic rule-based Evil Coach commentary engine in punchy English.
  */
-export function evaluateTurkishCoachFeedback(
-  ctx: MoveAnalysisContext
-): CoachFeedback {
+export function evaluateCoachFeedback(ctx: MoveAnalysisContext): CoachFeedback {
   const s = analyzeTacticalSignals(ctx);
   const best = ctx.bestMoveSan ?? ctx.bestMoveUci;
   const seed = `${ctx.ply}:${ctx.uci}:${ctx.classification}`;
-  const pieceAcc = PIECE_ACCUSATIVE_TR[s.movedPiece];
+  const pieceName = PIECE_NAME_EN[s.movedPiece];
 
-  // 0. ŞAH MAT (#) — en kesin ve dramatik bitiriş
+  // 0. CHECKMATE (#)
   if (s.isCheckmate) {
     const headline = s.isRookSacrifice
-      ? 'KALE İLE ŞAH MAT!!'
-      : 'Şah Mat — Oyun Bitti!';
+      ? 'ROOK SAC CHECKMATE!!'
+      : 'Checkmate — Lights Out!';
     const comment = pickVariant(
       [
-        `${ctx.san} ile nokta koyuldu! Rakip şahın kaçacak tek bir karesi bile kalmadı — tertemiz bir bitiriş.`,
-        `Bitti! ${ctx.san} tahtadaki son sözü söylüyor. Savunmanın tüm kapıları kapandı ve şah mat geldi.`,
-        `Harika bir final! ${ctx.san} ile mat ağı kusursuzca kapandı.`,
+        `${ctx.san} slams the coffin shut! Zero escape squares left — clean execution.`,
+        `Done and dusted. ${ctx.san} delivers the final blow and closes the mating net.`,
+        `Cold finish! ${ctx.san} ends the debate on the spot.`,
       ],
       seed
     );
@@ -574,12 +522,12 @@ export function evaluateTurkishCoachFeedback(
       headline,
       comment,
       mood: 'checkmate',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 1. ÖZEL DURUM: KALE FEDASI ("THE ROOOOK!!")
+  // 1. ROOK SACRIFICE
   if (s.isRookSacrifice) {
     const isDirectRookMove = s.movedPiece === 'r';
     const isExchangeSac =
@@ -591,33 +539,33 @@ export function evaluateTurkishCoachFeedback(
     if (s.mateAfter !== null && s.mateAfter > 0) {
       comment = pickVariant(
         [
-          `VE KALE GİDİYOR!! ${ctx.san} ile kaleyi tahtaya fırlatıp ${s.mateAfter} hamlede zorunlu mat ağı kuruyorsun! Bundan iyisi yok!`,
-          `KALEYİ FEDA ETTİ!! ${ctx.san} rakip savunmayı yerle bir ediyor — artık ${s.mateAfter} hamlede kaçınılmaz mat var!`,
+          `SACRIFICING THE ROOK!! ${ctx.san} torches the defense and forces mate in ${s.mateAfter}!`,
+          `PURE FILTH!! ${ctx.san} throws the rook straight into the fire for a forced mate in ${s.mateAfter}!`,
         ],
         seed
       );
     } else if (isExchangeSac) {
       comment = pickVariant(
         [
-          `KALİTE FEDASI! ${ctx.san} ile kaleyi verip rakibin kilit ${PIECE_ACCUSATIVE_TR[s.capturedPiece!]} yok ediyorsun! Uzun vadeli pozisyonel ve taktik yıkım!`,
-          `VE KALEYİ VERİYOR!! ${ctx.san} klasik bir kalite fedası — materyal geride görünse de tahtanın tüm kontrolü artık sende!`,
+          `COLD EXCHANGE SAC! ${ctx.san} trades the rook to erase the key ${PIECE_NAME_EN[s.capturedPiece!]} and own the board.`,
+          `ROOK FOR DOMINATION!! ${ctx.san} gives up the exchange for long-term tactical misery.`,
         ],
         seed
       );
     } else if (!isDirectRookMove) {
       comment = pickVariant(
         [
-          `İNANILMAZ KARŞI-KALE FEDASI!! ${ctx.san} oynayıp kaleyi bile bile masaya bırakıyorsun! Rakip kaleyi alırsa hücum durdurulamaz!`,
-          `KALEYİ BIRAKTI!! ${ctx.san} ile kaleni umursamadan saldırıya geçiyorsun — tam bir GothamChess anı!`,
+          `COUNTER-ROOK SACRIFICE!! ${ctx.san} leaves the rook hanging on purpose — taking it walks straight into a winning attack!`,
+          `ICE COLD!! ${ctx.san} ignores the threatened rook and goes straight for the king.`,
         ],
         seed
       );
     } else {
       comment = pickVariant(
         [
-          `VE KALEYİ FEDA EDİYOR!! ${ctx.san} hamlesiyle kaleyi rakibin kucağına bırakıp savunmayı paramparça ediyorsun!`,
-          `THE ROOOOK!! ${ctx.san} korkusuz bir kale fedası! Rakip bu kaleyi alsa da almasa da başı büyük dertte!`,
-          `KALE FEDASI!! ${ctx.san} hamlesi tam bir sanat eseri — materyali değil şahı hedef alan gerçek bir taktik darbe!`,
+          `AND THE ROOK GOES BOOM!! ${ctx.san} launches the rook straight into enemy lines and shatters the king shelter!`,
+          `ROOK SACRIFICE!! ${ctx.san} dares the opponent to take it — either way, their position collapses!`,
+          `DISGUSTING TACTIC!! ${ctx.san} throws material out the window and aims straight for the king.`,
         ],
         seed
       );
@@ -625,57 +573,56 @@ export function evaluateTurkishCoachFeedback(
 
     return {
       headline: pickVariant(
-        ['VE KALE FEDASI!!', 'KALEYİ FEDA ETTİ!!', 'THE ROOOOK!!'],
+        ['ROOK SACRIFICE!!', 'PURE TACTICAL VIOLENCE!!', 'THE ROOK GOES BOOM!!'],
         seed
       ),
       comment,
       tip:
         ctx.classification === 'brilliant'
-          ? 'Parlak Kale Fedası (!!) — Konuşma balonundaki özel editi izle!'
-          : 'Taktik Kale Fedası — Rakibin savunmasını parçalayan kilit hamle!',
+          ? 'Brilliant Rook Sacrifice (!!) — Engine #1 tactical strike.'
+          : 'Sound Tactical Rook Sacrifice — Shatters the defensive structure.',
       mood: 'brilliant_rook',
-      videoClip: 'rook-sacrifice',
+      hypeTag: 'rook-sacrifice',
       isRookSacrifice: true,
     };
   }
 
-  // 2. KALE FEDASI DIŞI PARLAK HAMLE (BRILLIANT !!)
+  // 2. NON-ROOK BRILLIANT MOVE (!!)
   if (ctx.classification === 'brilliant') {
     const primarySac = s.sacrificedPieces[0] ?? s.movedPiece;
-    const sacName = PIECE_NAME_TR[primarySac];
-    const sacAcc = PIECE_ACCUSATIVE_TR[primarySac];
+    const sacName = PIECE_NAME_EN[primarySac];
 
     let comment: string;
     if (primarySac === 'q') {
       comment = pickVariant(
         [
-          `VEZİR FEDASI MI?! ${ctx.san} ile en güçlü taşını feda edip rakibi tamamen çaresiz bırakıyorsun! Büyükusta dokunuşu!`,
-          `İNANILMAZ! ${ctx.san} veziri tahtanın ortasına bırakıyor — bu cesaret ve hesap gücü alkışı hak ediyor!`,
+          `A QUEEN SACRIFICE?! ${ctx.san} drops the strongest piece on the board and leaves the opponent completely helpless!`,
+          `UNREAL CALCULATION!! ${ctx.san} sacrifices the queen on the spot — absolute cinema.`,
         ],
         seed
       );
     } else if (s.mateAfter !== null && s.mateAfter > 0) {
       comment = pickVariant(
         [
-          `ŞAHANE FEDA! ${ctx.san} ile ${sacAcc} feda edip ${s.mateAfter} hamlede zorunlu mat yolunu açtın!`,
-          `Parlak hesap! ${ctx.san} hamlesindeki ${sacName} fedası rakibe nefes aldırmadan ${s.mateAfter} hamlede mata gidiyor!`,
+          `FILTHY SACRIFICE!! ${ctx.san} gives up the ${sacName} to unlock a forced mate in ${s.mateAfter}!`,
+          `GRANDMASTER VISION! ${ctx.san} sacrifices the ${sacName} with a forced mate in ${s.mateAfter}.`,
         ],
         seed
       );
     } else if (s.isCheck) {
       comment = pickVariant(
         [
-          `PARLAK ŞAH FEDASI! ${ctx.san} tempo ile ${sacAcc} feda edip rakip şahı savunmasız yakalıyor!`,
-          `Muazzam taktik! ${ctx.san} şah çekerek ${sacAcc} feda ediyor ve oyunun tüm gidişatını lehine çeviriyor!`,
+          `BRILLIANT CHECK SACRIFICE! ${ctx.san} sacrifices the ${sacName} with tempo and drags the king into danger.`,
+          `SURGICAL!! ${ctx.san} throws the ${sacName} in with check and flips the entire board.`,
         ],
         seed
       );
     } else {
       comment = pickVariant(
         [
-          `PARLAK HAMLE!! ${ctx.san} ile ${sacAcc} feda edip rakibin savunmasını temelinden sarsıyorsun — bunu görmek ustalık ister!`,
-          `Bunu nasıl gördün?! ${ctx.san} soğukkanlı bir ${sacName} fedasıyla tahtada belirleyici taktik üstünlük kuruyor!`,
-          `Mükemmel feda! ${ctx.san} materyali bir kenara bırakıp doğrudan kazanan pozisyonu zorluyor!`,
+          `BRILLIANT!! ${ctx.san} sacrifices the ${sacName} and blows open the defense — actual big-brain chess.`,
+          `HOW DID YOU SPOT THAT?! ${ctx.san} offers the ${sacName} for a crushing tactical initiative.`,
+          `ICE-COLD SACRIFICE! ${ctx.san} ignores material and forces a winning position.`,
         ],
         seed
       );
@@ -683,84 +630,82 @@ export function evaluateTurkishCoachFeedback(
 
     return {
       headline: pickVariant(
-        ['PARLAK HAMLE!!', 'İNANILMAZ FEDA!!', 'BÜYÜKUSTA DOKUNUŞU!!'],
+        ['BRILLIANT MOVE!!', 'UNREAL SACRIFICE!!', 'GRANDMASTER VISION!!'],
         seed
       ),
       comment,
-      tip: 'Parlak Hamle (!!) — Motorun birinci tercihi olan gerçek taktik feda.',
+      tip: 'Brilliant Move (!!) — Engine #1 genuine tactical sacrifice.',
       mood: 'brilliant',
-      videoClip: 'brilliant-edit',
+      hypeTag: 'brilliant-sacrifice',
       isRookSacrifice: false,
     };
   }
 
-  // 3. AÇILIŞ TEORİSİ (BOOK)
+  // 3. BOOK THEORY
   if (ctx.classification === 'book') {
-    const openingSuffix = ctx.openingName
-      ? ` (${ctx.openingName})`
-      : '';
+    const openingSuffix = ctx.openingName ? ` (${ctx.openingName})` : '';
 
     let comment: string;
     if (s.isCastleKingside) {
-      comment = `Kısa rok (${ctx.san}) teorinin altın kuralı: şahı güvenliğe alıp kaleyi merkeze bağladın${openingSuffix}.`;
+      comment = `Kingside castling (${ctx.san}) is textbook discipline: king tucked away, rook activated${openingSuffix}.`;
     } else if (s.isCastleQueenside) {
-      comment = `Uzun rok (${ctx.san}) ile keskin bir oyun planı! Şahı korurken kaleyi doğrudan açık/yarı-açık hatta hazırladın${openingSuffix}.`;
+      comment = `Queenside castling (${ctx.san}) signals sharp play — king tucked, rook ready to fire down the file${openingSuffix}.`;
     } else if (s.isCapture) {
-      comment = `${ctx.san} bilinen teorik değişimlerden biri${openingSuffix}. Merkezdeki gerilimi kurallara uygun şekilde çözüyorsun.`;
+      comment = `${ctx.san} is a known theoretical trade${openingSuffix}. Cleanly resolves the central tension.`;
     } else if (s.isCenterMove && s.movedPiece === 'p') {
       comment = pickVariant(
         [
-          `${ctx.san} ile merkeze güçlü bir bayrak dikiyorsun${openingSuffix}. Klasik ve sağlam açılış teorisi.`,
-          `Temel prensip: merkez kontrolü! ${ctx.san} taşların önünü açan teorik bir başlangıç hamlesi${openingSuffix}.`,
+          `${ctx.san} plants a flag right in the center${openingSuffix}. Solid opening theory.`,
+          `Back to basics: central control with ${ctx.san}${openingSuffix}. Now let us see what happens once theory ends.`,
         ],
         seed
       );
     } else {
       comment = pickVariant(
         [
-          `${ctx.san} standart açılış teorisine tam uyumlu, sağlam bir gelişim hamlesi${openingSuffix}.`,
-          `Kitap gibi oynuyorsun! ${ctx.san} taşlarını uyumlu biçimde geliştirip konumunu sağlamlaştırıyor${openingSuffix}.`,
-          `Teorik devam yolu: ${ctx.san}. Açılış hazırlığın yerinde görünüyor${openingSuffix}.`,
+          `${ctx.san} follows standard opening theory${openingSuffix}. Enjoy the 100% accuracy while it lasts.`,
+          `Textbook development with ${ctx.san}${openingSuffix}. Wait until you actually have to think on your own.`,
+          `Standard book move: ${ctx.san}${openingSuffix}. Clean prep so far.`,
         ],
         seed
       );
     }
 
     return {
-      headline: 'Açılış Teorisi',
+      headline: 'Book Theory',
       comment,
-      tip: ctx.openingName ? `Açılış: ${ctx.openingName}` : undefined,
+      tip: ctx.openingName ? `Opening: ${ctx.openingName}` : undefined,
       mood: 'book',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 4. HARİKA HAMLE (GREAT !)
+  // 4. GREAT MOVE (!)
   if (ctx.classification === 'great') {
     let comment: string;
     if (s.mateAfter !== null && s.mateAfter > 0) {
-      comment = `Keskin göz! ${ctx.san} bu konumdaki tek zorunlu mat yolunu buldu — ${s.mateAfter} hamlede mat geliyor!`;
+      comment = `Razor sharp! ${ctx.san} found the ONLY forced mating sequence — mate in ${s.mateAfter}!`;
     } else if (s.isFork) {
-      comment = `Harika bir çatal! ${ctx.san} tek hamlede birden fazla kritik hedefe saldırarak oyunu koparan tek hamleyi yakaladı!`;
+      comment = `Nasty fork! ${ctx.san} hits multiple high-value targets at once — the only winning blow.`;
     } else if (s.isDoubleCheck) {
-      comment = `Çifte şah (${ctx.san})! Rakip şahı kıpırdamaya mecbur bırakan tek kazanan taktik vuruş!`;
+      comment = `Double check (${ctx.san})! Forces the king to run — the single decisive tactical strike.`;
     } else if (s.winBefore < 55 && s.winAfter >= 48) {
       comment = pickVariant(
         [
-          `İşte soğukkanlı savunma! ${ctx.san} bu tehlikeli konumda oyunu ayakta tutan tek kurtarıcı hamleydi.`,
-          `Harika buldun! Her diğer hamle başını derde sokarken ${ctx.san} dengeyi tek başına kurtarıyor.`,
+          `Clutch survival! Every other move was losing, and ${ctx.san} was the sole saving resource.`,
+          `Cold-blooded defense! ${ctx.san} holds the position together by a thread.`,
         ],
         seed
       );
     } else if (s.isCapture) {
-      comment = `Tam isabet! ${ctx.san} rakibin planını bozan ve üstünlüğü ele geçiren tek doğru alış hamlesiydi.`;
+      comment = `Bullseye! ${ctx.san} was the only capture that punishes the opponent and seizes the advantage.`;
     } else {
       comment = pickVariant(
         [
-          `Harika hamle! ${ctx.san} bu karmaşık pozisyonda açık ara öne çıkan tek kritik tercihti.`,
-          `Sadece tek bir iyi hamle vardı ve sen onu buldun! ${ctx.san} konumu tamamen kontrol altına alıyor.`,
-          `Keskin hesap! ${ctx.san} rakibin tüm karşı şanslarını kesen tek güçlü devam yoluydu.`,
+          `Great find! ${ctx.san} was the single critical move in a knife-edge position.`,
+          `Only one move worked here and you found it: ${ctx.san} takes full control.`,
+          `Sharp calculation! ${ctx.san} shuts down all counterplay on the spot.`,
         ],
         seed
       );
@@ -768,130 +713,132 @@ export function evaluateTurkishCoachFeedback(
 
     return {
       headline: pickVariant(
-        ['Harika Hamle!', 'Tek Doğru Yol!', 'Keskin Buluş!'],
+        ['Great Find!', 'Only Move!', 'Clutch Tactic!'],
         seed
       ),
       comment,
-      tip: 'Alternatif hamleler belirgin avantaj kaybettiriyordu.',
+      tip: 'Every other alternative gave away significant advantage.',
       mood: 'great',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 5. EN İYİ HAMLE (BEST ★)
+  // 5. BEST MOVE (★)
   if (ctx.classification === 'best') {
     let comment: string;
     if (s.mateAfter !== null && s.mateAfter > 0) {
-      comment = `Acımasız hassasiyet! ${ctx.san} rakibi ${s.mateAfter} hamlede zorunlu mata doğru kilitliyor.`;
+      comment = `Relentless accuracy! ${ctx.san} locks in a forced mate in ${s.mateAfter}.`;
     } else if (s.isPromotion) {
       const promoText =
         s.promotionPiece && s.promotionPiece !== 'q'
-          ? `${PIECE_NAME_TR[s.promotionPiece]} terfisi`
-          : 'vezir terfisi';
-      comment = `${ctx.san} ile ${promoText}! Piyonun yolculuğu en güçlü şekilde tamamlandı — motorun bir numaralı tercihi.`;
+          ? `${PIECE_NAME_EN[s.promotionPiece]} promotion`
+          : 'queen promotion';
+      comment = `${ctx.san} delivers a clean ${promoText} — Stockfish's #1 choice.`;
     } else if (s.isEnPassant) {
-      comment = `Geçerken alma (${ctx.san})! Çoğu oyuncunun gözden kaçırdığı bu kural burada konumun en iyi hamlesiydi.`;
+      comment = `En passant (${ctx.san})! The rule half the internet forgets was the top engine move here.`;
     } else if (s.isCastleKingside || s.isCastleQueenside) {
-      comment = `${ctx.san} ile şahı güvenliğe alıp kaleyi oyuna bağlamak tam zamanında atılmış en iyi adımdı.`;
+      comment = `Perfect timing with ${ctx.san} — king safe, rook active, top engine choice.`;
     } else if (s.isDoubleCheck) {
-      comment = `${ctx.san} ile çifte şah! Rakip taş kapatamaz, yalnızca şahını kaçmak zorunda — en güçlü hamle.`;
+      comment = `Double check with ${ctx.san}! Cannot block, cannot capture — strongest move on the board.`;
     } else if (s.isFork) {
-      comment = `Güzel taktik! ${ctx.san} birden fazla hedefi aynı anda baskı altına alarak motorun birinci tercihini oynadı.`;
+      comment = `Crisp tactic! ${ctx.san} hits multiple targets and matches Stockfish's #1 line.`;
     } else if (s.isCapture && s.isCheck) {
-      comment = `${ctx.san} hem materyal topluyor hem de şah temposuyla inisiyatifi elinde tutuyor — en iyi seçim.`;
+      comment = `${ctx.san} wins material with check and keeps the initiative — flawless choice.`;
     } else if (s.isEndgame) {
       comment = pickVariant(
         [
-          `Oyunsonu tekniği budur! ${ctx.san} taşların azaldığı bu aşamada en hassas hamleydi.`,
-          `${ctx.san} oyunsonunda her temponun kıymetli olduğu bu konumda tam isabet oldu.`,
+          `Clean endgame technique! ${ctx.san} is the most precise move with few pieces left.`,
+          `${ctx.san} squeezes every drop of accuracy out of this endgame.`,
         ],
         seed
       );
     } else if (s.isCapture) {
       comment = pickVariant(
         [
-          `${ctx.san} tahtadaki gerilimi en kârlı şekilde çözen motorun birinci tercihiydi.`,
-          `Doğru zamanlama! ${ctx.san} ile bu alış konumu senin lehine çeviriyor.`,
+          `${ctx.san} resolves the tension in the most profitable way — engine #1.`,
+          `Spot-on timing! ${ctx.san} tilts the position in your favor.`,
         ],
         seed
       );
     } else if (s.isCheck) {
-      comment = `${ctx.san} tempo ile şah çekip rakibin koordinasyonunu bozan en etkili hamleydi.`;
+      comment = `${ctx.san} throws in a disruptive check and breaks the opponent's coordination.`;
     } else {
       comment = pickVariant(
         [
-          `${ctx.san} bu pozisyondaki en güçlü devam yoluydu — Stockfish bile aynısını seçiyor!`,
-          `Kusursuz tercih! ${ctx.san} ${pieceGenitiveOrLabel(s.movedPiece)} etkinliğini en üst düzeye çıkarıyor.`,
-          `Tam nokta atışı! ${ctx.san} hem sağlam hem de rakibe en fazla baskıyı kuran en iyi hamle.`,
+          `${ctx.san} is Stockfish's top choice here. Okay, maybe you actually know how the pieces move.`,
+          `Spotless move! ${ctx.san} maximizes your ${pieceName}'s activity.`,
+          `Right on target — ${ctx.san} keeps maximum pressure on the position.`,
         ],
         seed
       );
     }
 
     return {
-      headline: pickVariant(
-        ['En İyi Hamle', 'Motorun Tercihi', 'Tam İsabet'],
-        seed
-      ),
+      headline: pickVariant(['Best Move', 'Engine #1', 'Dead Accurate'], seed),
       comment,
       mood: 'best',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 6. İYİ HAMLE (GOOD)
+  // 6. GOOD MOVE
   if (ctx.classification === 'good') {
     let comment: string;
     if (s.isCastleKingside || s.isCastleQueenside) {
-      comment = `${ctx.san} ile şah güvenliğini sağlamak gayet mantıklı ve sağlam bir hamle.`;
+      comment = `Tucking the king with ${ctx.san} is sensible and solid.`;
     } else if (s.isEndgame) {
-      comment = `${ctx.san} oyunsonunda konumu koruyan güvenilir bir hamle.${best && best !== ctx.san ? ` ${best} biraz daha keskin olabilirdi.` : ''}`;
+      comment = `${ctx.san} keeps your endgame intact.${best && best !== ctx.san ? ` ${best} was slightly sharper.` : ''}`;
     } else if (s.isCapture) {
-      comment = `${ctx.san} dengeli ve makul bir taş değişimi.${best && best !== ctx.san ? ` Alternatif olarak ${best} biraz daha fazla baskı kurabilirdi.` : ''}`;
+      comment = `${ctx.san} is a reasonable trade.${best && best !== ctx.san ? ` ${best} kept a bit more bite.` : ''}`;
     } else {
       comment = pickVariant(
         [
-          `Sağlam bir devam hamlesi. ${best && best !== ctx.san ? `${best} bir tık daha keskin olsa da konumun hâlâ güçlü.` : 'Planın tutarlı ilerliyor.'}`,
-          `${ctx.san} makul ve güvenli bir seçim — büyük bir risk almadan pozisyonunu koruyorsun.`,
-          `Fena değil! ${ctx.san} taşların uyumunu bozmadan oyunu sürdürüyor.`,
+          `Playable move. ${best && best !== ctx.san ? `${best} packed more punch, but you are fine.` : 'Your plan stays coherent.'}`,
+          `${ctx.san} is safe and steady — nothing flashy, nothing broken.`,
+          `Not bad. ${ctx.san} keeps your pieces coordinated without giving much away.`,
         ],
         seed
       );
     }
 
     return {
-      headline: pickVariant(['İyi Hamle', 'Sağlam Seçim', 'Dengeli Devam'], seed),
+      headline: pickVariant(['Solid Move', 'Playable', 'Steady Choice'], seed),
       comment,
-      tip: formatBestTip(ctx.san, best, 'Biraz daha keskin'),
+      tip: formatBestTip(ctx.san, best, 'Slightly sharper'),
       mood: 'good',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 7. KÜÇÜK HATA (INACCURACY ?!)
+  // 7. INACCURACY (?!)
   if (ctx.classification === 'inaccuracy') {
     let comment: string;
-    if (s.mateBefore !== null && s.mateBefore > 0 && s.mateAfter !== null && s.mateAfter > s.mateBefore - 1) {
-      comment = `${ctx.san} kazanmaya devam etse de matı biraz geciktirdi. ${best && best !== ctx.san ? `${best} işi daha çabuk bitiriyordu.` : ''}`;
+    if (
+      s.mateBefore !== null &&
+      s.mateBefore > 0 &&
+      s.mateAfter !== null &&
+      s.mateAfter > s.mateBefore - 1
+    ) {
+      comment = `${ctx.san} still wins, but drags out the checkmate. ${best && best !== ctx.san ? `${best} finished the job faster.` : ''}`;
     } else if (s.isOpeningPhase) {
       comment = pickVariant(
         [
-          `Açılışta küçük bir tempo kaybı. ${ctx.san} biraz pasif kaldı; ${best && best !== ctx.san ? `${best} taşlarını daha aktif oyuna sokardı.` : 'merkez ve gelişime odaklanmak daha iyiydi.'}`,
-          `${ctx.san} hafif bir eşitsizlik doğurdu. Açılışta ${best && best !== ctx.san ? `${best} ile inisiyatifi elinde tutabilirdin.` : 'daha enerjik bir gelişim fırsatı vardı.'}`,
+          `Sluggish opening move. ${ctx.san} hands over a free tempo; ${best && best !== ctx.san ? `${best} developed with real purpose.` : 'faster development was stronger.'}`,
+          `${ctx.san} is a bit passive out of the gate. ${best && best !== ctx.san ? `${best} kept the initiative.` : 'There was a more energetic setup.'}`,
         ],
         seed
       );
     } else if (s.isEndgame) {
-      comment = `Oyunsonunda ufak bir hassasiyet kaybı. ${ctx.san} rakibe nefes alma şansı verdi; ${best && best !== ctx.san ? `${best} daha net bir plan sunuyordu.` : 'daha aktif bir kare seçilebilirdi.'}`;
+      comment = `Slight endgame slip. ${ctx.san} lets the opponent breathe; ${best && best !== ctx.san ? `${best} was cleaner.` : 'a more active square was available.'}`;
     } else {
       comment = pickVariant(
         [
-          `Hmm, ${ctx.san} biraz yumuşak kaldı ve rakibe rahatlama fırsatı tanıdı. ${best && best !== ctx.san ? `${best} çok daha baskılı bir konum verirdi.` : ''}`,
-          `Küçük bir sapma! ${ctx.san} avantajın bir kısmını eritti.${best && best !== ctx.san ? ` Bunun yerine ${best} daha aktif ve netti.` : ''}`,
-          `Burada biraz daha keskin olabilirdin. ${ctx.san} sonrası rakip oyuna ortak olma şansı buluyor.`,
+          `Soft move. ${ctx.san} lets the opponent off the hook.${best && best !== ctx.san ? ` ${best} kept the pressure dialed up.` : ''}`,
+          `Minor leak! ${ctx.san} trims down your advantage.${best && best !== ctx.san ? ` ${best} was sharper.` : ''}`,
+          `You could be way more ruthless here. ${ctx.san} invites unnecessary counterplay.`,
         ],
         seed
       );
@@ -899,18 +846,18 @@ export function evaluateTurkishCoachFeedback(
 
     return {
       headline: pickVariant(
-        ['Küçük Hata', 'Hafif Sapma', 'Daha İyisi Vardı'],
+        ['Inaccuracy', 'Soft Move', 'Slight Slip'],
         seed
       ),
       comment,
-      tip: formatBestTip(ctx.san, best, 'Önerilen hamle'),
+      tip: formatBestTip(ctx.san, best, 'Better option'),
       mood: 'inaccuracy',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 7.5 YIKICI FELAKET / ÖFKE KONTROLÜ (1-3 hamlede matı bozma, pat, mata yürüme, ağır çöküş)
+  // 7.5 CATASTROPHIC RAGE CHECK (ruined mate, stalemate, allowed mate, winning collapse)
   const rageReason = detectCatastrophicRage({
     fenBefore: ctx.fenBefore,
     fenAfter: ctx.fenAfter,
@@ -929,48 +876,50 @@ export function evaluateTurkishCoachFeedback(
     let rageHeadline: string;
     let rageComment: string;
     if (rageReason === 'stalemate') {
-      rageHeadline = 'KAZANILMIŞ MAÇTA PAT MI?!';
-      rageComment = `İNANAMIYORUM!! ${ctx.san} ile rakip şahı kilitleyip galibiyeti çöpe attın — PAT!${best && best !== ctx.san ? ` ${best} işi tertemiz bitiriyordu!` : ''}`;
+      rageHeadline = 'STALEMATE IN A WON GAME?!';
+      rageComment = `ARE YOU KIDDING ME?! ${ctx.san} traps the enemy king with zero legal moves and throws a free win into the trash — STALEMATE!${best && best !== ctx.san ? ` ${best} ended it cleanly!` : ''}`;
     } else if (rageReason === 'ruined_mate') {
-      rageHeadline = 'ZORUNLU MATI BOZDUN!!';
-      rageComment = `GÖZLERİME İNANAMIYORUM!! Tahtada ${s.mateBefore ?? '1-3'} hamlede zorunlu mat varken ${ctx.san} ile matı tamamen mahvettin!${best && best !== ctx.san ? ` ${best} oyunu anında bitiriyordu!` : ''}`;
+      rageHeadline = 'YOU BLEW FORCED MATE!!';
+      rageComment = `MY EYES ARE BURNING!! You had forced mate in ${s.mateBefore ?? '1–3'} and played ${ctx.san} instead?!${best && best !== ctx.san ? ` ${best} ended the game on the spot!` : ''}`;
     } else if (rageReason === 'allowed_mate') {
       const mateIn = s.mateAfter ? Math.abs(s.mateAfter) : 1;
       rageHeadline =
-        mateIn === 1 ? 'TEK HAMLEDE MATA YÜRÜDÜN!!' : `${mateIn} HAMLEDE MAT VERDİN!!`;
-      rageComment = `NE YAPTIN?! ${ctx.san} doğrudan rakibin ${mateIn} hamlede zorunlu matına kapıyı açtı!${best && best !== ctx.san ? ` ${best} seni hayatta tutuyordu!` : ''}`;
+        mateIn === 1
+          ? 'WALKED INTO MATE IN 1!!'
+          : `ALLOWED MATE IN ${mateIn}!!`;
+      rageComment = `WHAT WAS THAT?! ${ctx.san} rolls out a red carpet straight into forced mate in ${mateIn}!${best && best !== ctx.san ? ` ${best} kept you alive!` : ''}`;
     } else {
-      rageHeadline = 'AKIL ALMAZ BLUNDER!!';
-      rageComment = `YOK ARTIK!! Kazanılmış konumda ${ctx.san} ile kendini tam bir felaketin içine attın!${best && best !== ctx.san ? ` ${best} ile rahatça kazanıyordun!` : ''}`;
+      rageHeadline = 'CATASTROPHIC THROW!!';
+      rageComment = `UNBELIEVABLE!! You had a completely winning position and self-destructed with ${ctx.san}!${best && best !== ctx.san ? ` ${best} cruised to an easy win!` : ''}`;
     }
 
     return {
       headline: rageHeadline,
       comment: rageComment,
-      tip: formatBestTip(ctx.san, best, 'Oynaman gereken'),
+      tip: formatBestTip(ctx.san, best, 'Should have played'),
       mood: 'rage_lightning',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 8. HATA (MISTAKE ?)
+  // 8. MISTAKE (?)
   if (ctx.classification === 'mistake') {
     let comment: string;
     if (s.mateBefore !== null && s.mateBefore > 0 && s.mateAfter === null) {
-      comment = `Ah, zorunlu mat kaçtı! Bu konumda mat yolu vardı ancak ${ctx.san} rakibe savunma nefesi verdi.${best && best !== ctx.san ? ` ${best} doğrudan mata gidiyordu.` : ''}`;
+      comment = `You let a forced mate slip away! ${ctx.san} gives the opponent a lifeline.${best && best !== ctx.san ? ` ${best} led straight to mate.` : ''}`;
     } else if (s.mateAfter !== null && s.mateAfter < 0) {
-      comment = `Dikkat! ${ctx.san} şahının savunmasını tehlikeli biçimde zayıflattı ve rakibe zorunlu mat ağı doğdu.`;
+      comment = `Danger! ${ctx.san} weakens your king safety and opens a mating net against you.`;
     } else if (s.hungPiece) {
-      comment = `Eyvah! ${ctx.san} sonrasında ${PIECE_NAME_TR[s.hungPiece]} taktik hedef haline geldi ve rakip buradan belirgin üstünlük kazanabiliyor.`;
+      comment = `Yikes! After ${ctx.san}, your ${PIECE_NAME_EN[s.hungPiece]} becomes a tactical target and your opponent takes over.`;
     } else if (s.winBefore >= 68 && s.winAfter <= 52) {
-      comment = `Önemli bir kırılma anı! Güzel avantajın vardı ama ${ctx.san} bu üstünlüğün büyük kısmını geri verdi.`;
+      comment = `Costly turning point! You were cruising, and ${ctx.san} handed most of your edge right back.`;
     } else {
       comment = pickVariant(
         [
-          `Kritik bir hata! ${ctx.san} rakibe güçlü bir karşı oyun şansı verdi ve pozisyon belirgin biçimde zayıfladı.`,
-          `Burada durup bir kez daha bakmalıydın: ${ctx.san} konumu gereksiz yere zorlaştırıyor.${best && best !== ctx.san ? ` ${best} çok daha sağlamdı.` : ''}`,
-          `${ctx.san} oyunun dengesini aleyhine çevirdi — rakibin şimdi net bir taktik veya pozisyonel hedefi var.`,
+          `Costly mistake! ${ctx.san} hands your opponent serious counterplay and damages your position.`,
+          `Slow down next time: ${ctx.san} makes your life way harder than it needed to be.${best && best !== ctx.san ? ` ${best} was much cleaner.` : ''}`,
+          `${ctx.san} swings the momentum the wrong way — your opponent now has a clear target.`,
         ],
         seed
       );
@@ -978,56 +927,61 @@ export function evaluateTurkishCoachFeedback(
 
     return {
       headline: pickVariant(
-        ['Kritik Hata!', 'Avantaj Kaybı', 'Dikkat!'],
+        ['Costly Mistake!', 'Edge Evaporated', 'Careful!'],
         seed
       ),
       comment,
-      tip: formatBestTip(ctx.san, best, 'Savunmayı / üstünlüğü koruyan hamle'),
+      tip: formatBestTip(ctx.san, best, 'Move that held the edge'),
       mood: 'mistake',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
 
-  // 9. BÜYÜK HATA (BLUNDER ??)
+  // 9. BLUNDER (??)
   let blunderComment: string;
   let blunderHeadline: string;
 
   if (s.mateAfter !== null && s.mateAfter < 0) {
     const mateIn = Math.abs(s.mateAfter);
-    blunderHeadline = mateIn === 1 ? 'Tek Hamlede Mat Verdin!' : 'Zorunlu Mata Yürüdün!';
+    blunderHeadline =
+      mateIn === 1 ? 'Hung Mate in 1!!' : 'Walked Into Forced Mate!!';
     blunderComment = pickVariant(
       [
-        `OLAMAZ!! ${ctx.san} doğrudan rakibin ${mateIn} hamlede matına izin veriyor! Şah güvenliğini kontrol etmeden hamle yaptın.`,
-        `Dur bir saniye! ${ctx.san} sonrası tahtada ${mateIn} hamlede kaçınılmaz mat var. ${best && best !== ctx.san ? `${best} ile oyunda kalabilirdin!` : ''}`,
+        `NO WAY!! ${ctx.san} walks straight into forced mate in ${mateIn}! Check your king safety before touching pieces.`,
+        `Stop everything! After ${ctx.san}, it is forced mate in ${mateIn}. ${best && best !== ctx.san ? `${best} kept you in the game!` : ''}`,
       ],
       seed
     );
-  } else if (s.mateBefore !== null && s.mateBefore > 0 && s.mateAfter === null) {
-    blunderHeadline = 'Zorunlu Mat Fırsatı Kaçtı!';
-    blunderComment = `İnanamıyorum! Tahtada ${s.mateBefore} hamlede zorunlu mat varken ${ctx.san} rakibi ipten aldı!${best && best !== ctx.san ? ` ${best} oyunu anında bitiriyordu.` : ''}`;
+  } else if (
+    s.mateBefore !== null &&
+    s.mateBefore > 0 &&
+    s.mateAfter === null
+  ) {
+    blunderHeadline = 'Missed Forced Checkmate!';
+    blunderComment = `Painful! You had mate in ${s.mateBefore} on the board and ${ctx.san} let them escape!${best && best !== ctx.san ? ` ${best} ended it immediately.` : ''}`;
   } else if (s.hungPiece === 'q') {
-    blunderHeadline = 'Vezir Boşta Kaldı!!';
-    blunderComment = `EYVAH!! ${ctx.san} hamlesiyle vezirini bedavaya bırakıyorsun! Hamle yapmadan önce "rakibim neyi alabilir?" sorusunu mutlaka sor.`;
+    blunderHeadline = 'HUNG THE QUEEN!!';
+    blunderComment = `BOTEZ GAMBIT ALERT!! ${ctx.san} leaves your queen completely en prise. Always scan opponent captures before moving!`;
   } else if (s.hungPiece === 'r') {
-    blunderHeadline = 'Kale Boşta Kaldı!';
-    blunderComment = `Bu kale fedası değil, kale ikramı! ${ctx.san} kaleni korumasız bırakıyor — gerçek bir fedada arkasında mat veya taktik kazanç olmalı.`;
+    blunderHeadline = 'Hung a Whole Rook!';
+    blunderComment = `That is not a rook sacrifice, that is a rook donation! ${ctx.san} leaves your rook undefended with zero compensation.`;
   } else if (s.hungPiece) {
-    blunderHeadline = `${capitalizeTr(PIECE_NAME_TR[s.hungPiece])} Boşta Kaldı!`;
-    blunderComment = `Ah be! ${ctx.san} sonrası ${PIECE_ACCUSATIVE_TR[s.hungPiece]} savunmasız bıraktın ve rakip materyal öne geçiyor.${best && best !== ctx.san ? ` ${best} taşlarını güvende tutuyordu.` : ''}`;
+    blunderHeadline = `Hung Your ${capitalize(PIECE_NAME_EN[s.hungPiece])}!`;
+    blunderComment = `Ouch! ${ctx.san} leaves your ${PIECE_NAME_EN[s.hungPiece]} hanging for free and drops decisive material.${best && best !== ctx.san ? ` ${best} kept everything protected.` : ''}`;
   } else if (s.winBefore >= 75 && s.winAfter <= 45) {
-    blunderHeadline = 'Kazanılmış Maç Elden Gitti!';
-    blunderComment = `Kalbim sıkıştı! Neredeyse kazanılmış konumda ${ctx.san} ibreyi tamamen tersine çevirdi.${best && best !== ctx.san ? ` Sakin bir ${best} galibiyeti garantiliyordu.` : ''}`;
+    blunderHeadline = 'Threw a Winning Game!';
+    blunderComment = `My heart hurts watching this. You had the win wrapped up and ${ctx.san} flipped the entire eval bar.${best && best !== ctx.san ? ` A calm ${best} sealed the point.` : ''}`;
   } else {
     blunderHeadline = pickVariant(
-      ['Büyük Hata!!', 'Eyvah, Blunder!', 'Bunu Geri Alabilsek...'],
+      ['Brutal Blunder!!', 'Certified Throw!!', 'Ego Damage!!'],
       seed
     );
     blunderComment = pickVariant(
       [
-        `Ayy, ${ctx.san} çok ağır bir kayıp! Rakibe belirleyici materyal veya taktik darbe fırsatı verdin.${best && best !== ctx.san ? ` ${best} hamlesi oyunu tutuyordu.` : ''}`,
-        `Ne yaptın?! ${ctx.san} oyunun dengesini bir anda yerle bir etti — ${pieceAcc} oynarken rakibin karşı tehdidini gözden kaçırdın.`,
-        `Büyük hata! ${ctx.san} rakibin işini çok kolaylaştırdı. ${best && best !== ctx.san ? `Bunun yerine ${best} çok daha dirençliydi.` : 'Rakip tehditleri kontrol etmek şart.'}`,
+        `Yikes — ${ctx.san} is a massive throw! You just handed over decisive material or tactics.${best && best !== ctx.san ? ` ${best} kept you solid.` : ''}`,
+        `What are we doing?! ${ctx.san} wrecks your position — moving that ${pieceName} missed the opponent's immediate counter-punch.`,
+        `Brutal blunder! ${ctx.san} makes your opponent's job effortless. ${best && best !== ctx.san ? `${best} was far more resilient.` : 'Always check opponent threats first.'}`,
       ],
       seed
     );
@@ -1036,64 +990,64 @@ export function evaluateTurkishCoachFeedback(
   return {
     headline: blunderHeadline,
     comment: blunderComment,
-    tip: formatBestTip(ctx.san, best, 'Oynanması gereken'),
+    tip: formatBestTip(ctx.san, best, 'Should have played'),
     mood: 'blunder',
-    videoClip: null,
+    hypeTag: null,
     isRookSacrifice: false,
   };
 }
 
 /**
- * Koç Levy'ye karşı canlı maç başlangıç karşılaması.
+ * Welcome message when starting a live match against Evil Coach.
  */
 export function getLiveCoachWelcomeFeedback(
   elo: number,
   playerColor: PieceColor
 ): CoachFeedback {
-  const colorLabel = playerColor === 'w' ? 'Beyaz' : 'Siyah';
+  const colorLabel = playerColor === 'w' ? 'White' : 'Black';
   return {
-    headline: `Koç Levy (${elo} ELO) Hazır!`,
-    comment: `Karşımda ${colorLabel} taşlarla oynuyorsun. Her hamleni anında değerlendirip rozetini vereceğim — ama sakın matı bozma ya da göz göre göre blunder yapma!`,
-    tip: 'Hamlelerin tahtada ve listede anlık rozet alır.',
+    headline: `Evil Coach (${elo} ELO) Ready.`,
+    comment: `You are playing ${colorLabel}. I will grade every move live — and if you blow a forced mate or hang a catastrophic blunder, my eye lasers are armed.`,
+    tip: 'Every move gets a live Stockfish badge right on the board.',
     mood: 'welcome',
-    videoClip: null,
+    hypeTag: null,
     isRookSacrifice: false,
   };
 }
 
 /**
- * Koç Levy'ye karşı oynarken tehlikeli bir taşa dokunulduğunda gösterilen anlık sarı yıldırım uyarısı.
+ * Instant yellow-lightning warning while hovering/touching a disastrous piece against Evil Coach.
  */
 export function getRagePreviewFeedback(reason: RageTriggerReason): CoachFeedback {
   const headline =
     reason === 'ruined_mate'
-      ? 'O TAŞA DOKUNMA!!'
+      ? 'DO NOT TOUCH THAT PIECE!!'
       : reason === 'stalemate'
-        ? 'SAKIN PAT YAPMA!!'
+        ? 'DO NOT STALEMATE!!'
         : reason === 'allowed_mate'
-          ? 'MATA GİDİYORSUN!!'
-          : 'BUNU GERÇEKTEN OYNAYACAK MISIN?!';
+          ? 'YOU ARE WALKING INTO MATE!!'
+          : 'ARE YOU SERIOUSLY PLAYING THAT?!';
   const comment =
     reason === 'ruined_mate'
-      ? 'Tahtada zorunlu mat varken o taşı oynarsan her şeyi mahvedersin! Hemen bırak ve matı bul!'
+      ? 'You have forced checkmate on the board — move that piece and you ruin everything! Put it back!'
       : reason === 'stalemate'
-        ? 'Dur!! O hamle rakibi PAT yapıp kazanılmış oyunu hediye eder!'
+        ? 'STOP!! That move stalemates the opponent and throws away a won game!'
         : reason === 'allowed_mate'
-          ? 'Dikkat et! O taşı oynarsan şahını doğrudan matın önüne atıyorsun!'
-          : 'Gözlerim yanıyor... O hamle devasa bir blunder! Bir kez daha düşün!';
+          ? 'Watch out! Playing that walks your king straight into forced checkmate!'
+          : 'My eyes are charging up... That move is a catastrophic blunder! Think twice!';
 
   return {
     headline,
     comment,
-    tip: 'Taşı bırakırsan sakinleşirim...',
+    tip: 'Drop the piece back and I will calm down...',
     mood: 'rage_lightning',
-    videoClip: null,
+    hypeTag: null,
     isRookSacrifice: false,
   };
 }
 
 /**
- * Kırmızı lazerle taş yok edildikten sonra gösterilen Blunder Geri Alma sorusu.
+ * Blunder rollback prompt shown right after Evil Coach's red eye laser vaporizes a piece.
  */
 export function getLaserBlunderPromptFeedback(
   reason: RageTriggerReason,
@@ -1102,23 +1056,23 @@ export function getLaserBlunderPromptFeedback(
 ): CoachFeedback {
   const reasonLine =
     reason === 'ruined_mate'
-      ? `${moveSan} ile zorunlu matı tamamen bozdun!`
+      ? `${moveSan} completely blew forced checkmate!`
       : reason === 'stalemate'
-        ? `${moveSan} ile kazanılmış maçta PAT yaptın!`
+        ? `${moveSan} stalemated a winning game!`
         : reason === 'allowed_mate'
-          ? `${moveSan} ile rakibe zorunlu mat verdin!`
-          : `${moveSan} affedilmez bir blunder oldu!`;
+          ? `${moveSan} walked straight into forced mate!`
+          : `${moveSan} was an unforgivable blunder!`;
 
   return {
-    headline: laserFiring ? 'TAŞ YOK EDİLİYOR!!' : 'BLUNDER YAPTIN!!',
+    headline: laserFiring ? 'VAPORIZING PIECE!!' : 'BLUNDER DETECTED!!',
     comment: laserFiring
-      ? `${reasonLine} O taş tahtada kalmayı hak etmiyor!!`
-      : `${reasonLine} Önceki hamlene dönmek ister misin?`,
+      ? `${reasonLine} That piece does not deserve to stay on the board!!`
+      : `${reasonLine} Want to take that move back?`,
     tip: laserFiring
       ? undefined
-      : 'Hayır dersen 5 mat bulmacasıyla kendini kanıtlaman gerekecek...',
+      : 'Refuse and you must survive 5 forced-mate punishment puzzles...',
     mood: laserFiring ? 'rage_laser' : 'rage_lightning',
-    videoClip: null,
+    hypeTag: null,
     isRookSacrifice: false,
   };
 }
@@ -1126,46 +1080,35 @@ export function getLaserBlunderPromptFeedback(
 export function getPostRollbackFeedback(fromPunishment = false): CoachFeedback {
   if (fromPunishment) {
     return {
-      headline: '5/5 — Hayatta Kaldın!',
+      headline: '5/5 — You Survived!',
       comment:
-        'Fena değil... Beş mat bulmacasını da geçtin. Blunder yapmadan önceki pozisyona geri döndün — bu sefer doğru hamleyi oyna!',
-      tip: 'Sıra sende. Dikkatli ol!',
+        'Not bad... You cleared all five punishment puzzles. Welcome back to the position before your disaster — play the right move this time.',
+      tip: 'Your turn. Stay sharp!',
       mood: 'great',
-      videoClip: null,
+      hypeTag: null,
       isRookSacrifice: false,
     };
   }
   return {
-    headline: 'Akıllıca Karar.',
+    headline: 'Smart Choice.',
     comment:
-      'Önceki pozisyona geri döndük. Derin bir nefes al, şah güvenliğini ve mat yollarını kontrol edip tekrar dene.',
-    tip: 'Doğru hamleyi bulabilirsin!',
+      'Back to the previous position. Take a breath, check king safety and forcing lines, and try again.',
+    tip: 'Find the real move this time.',
     mood: 'good',
-    videoClip: null,
+    hypeTag: null,
     isRookSacrifice: false,
   };
 }
 
-function capitalizeTr(word: string): string {
-  if (!word) return word;
-  return word[0].toLocaleUpperCase('tr-TR') + word.slice(1);
-}
-
-function pieceGenitiveOrLabel(piece: PieceType): string {
-  return PIECE_GENITIVE_TR[piece];
-}
-
 /**
- * Chess.com + GothamChess tarzı kural tabanlı Türkçe Satranç Koçu yorum motoru.
- * Tüm 8 sınıflandırma, kale fedası, mat tehditleri, alış/rok/terfi/çatal/boşta taş
- * örüntüleri ve en iyi hamle önerisini birleştirir.
+ * Default English Evil Coach commentary provider.
  */
-export const turkishCoachProvider: CoachCommentaryProvider = {
-  id: 'tr-coach-v2-gotham',
+export const evilCoachProvider: CoachCommentaryProvider = {
+  id: 'en-evil-coach-v3',
   getFeedback(ctx: MoveAnalysisContext): CoachFeedback {
-    return evaluateTurkishCoachFeedback(ctx);
+    return evaluateCoachFeedback(ctx);
   },
   getComment(ctx: MoveAnalysisContext): string {
-    return evaluateTurkishCoachFeedback(ctx).comment;
+    return evaluateCoachFeedback(ctx).comment;
   },
 };

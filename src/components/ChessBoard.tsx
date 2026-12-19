@@ -371,7 +371,7 @@ export function ChessBoard({
     setUserArrows([]);
   }, [fen, orientation, controllableSides]);
 
-  // Koç Levy canlı maçta taşa dokunma / sürükleme bilgisini anlık bildir
+  // Report piece hover/drag interaction in real time for Live Evil Coach mode
   useEffect(() => {
     if (!onPieceInteract) return;
     if (!canControlTurn) {
@@ -801,7 +801,7 @@ export function ChessBoard({
       onMouseDown={handleBoardMouseDown}
       onMouseUp={handleBoardMouseUp}
     >
-      <div className="board-grid" role="grid" aria-label="Satranç tahtası">
+      <div className="board-grid" role="grid" aria-label="Chessboard">
         {displayRanks.map((rank, visualRow) =>
           displayFiles.map((file, visualCol) => {
             const square = `${file}${rank}` as Square;

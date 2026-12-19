@@ -14,6 +14,7 @@ export const ENGINE_WORKER_URLS: Record<EngineVariant, string> = {
 export interface DeviceEngineCapabilities {
   crossOriginIsolated: boolean;
   sharedArrayBuffer: boolean;
+  isRestrictedWebView: boolean;
   hardwareConcurrency: number;
   deviceMemoryGb: number | null;
   isMobile: boolean;
@@ -21,7 +22,7 @@ export interface DeviceEngineCapabilities {
   recommendedHashMb: number;
 }
 
-export interface EvilMittensRuntimeConfig {
+export interface DemonRuntimeConfig {
   variant: EngineVariant;
   workerUrl: string;
   multiThreaded: boolean;
@@ -34,6 +35,7 @@ export interface EvilMittensRuntimeConfig {
 export interface CapabilityEnvironmentOverride {
   crossOriginIsolated?: boolean;
   sharedArrayBuffer?: boolean;
+  isRestrictedWebView?: boolean;
   hardwareConcurrency?: number;
   deviceMemoryGb?: number | null;
   isMobile?: boolean;
@@ -52,8 +54,40 @@ function detectIsMobile(): boolean {
 }
 
 /**
- * Ana UI iş parçacığını kilitlemeden güvenli Stockfish thread sayısını hesaplar.
- * En az 1 çekirdek her zaman arayüze ayrılır.
+ * Detects restricted mobile In-App WebViews (Instagram, TikTok, Facebook, Line, Snapchat)
+ * where SharedArrayBuffer / multi-threaded WASM workers can be blocked or unstable.
+ */
+export function detectRestrictedInAppWebView(userAgent?: string): boolean {
+  const ua =
+    userAgent ??
+    (typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '');
+  return /Instagram|TikTok|BytedanceWebview|musical_ly|FBAN|FBAV|Line\/|Snapchat/i.test(
+    ua
+  );
+}
+
+/**
+ * Verifies that SharedArrayBuffer + Atomics + shared WebAssembly.Memory are actually usable
+ * in the current runtime (some mobile WebViews expose the constructor but reject shared WASM memory).
+ */
+function canUseSharedWasmThreads(): boolean {
+  if (typeof SharedArrayBuffer !== 'function' || typeof Atomics === 'undefined') {
+    return false;
+  }
+  if (typeof WebAssembly === 'undefined' || typeof WebAssembly.Memory !== 'function') {
+    return false;
+  }
+  try {
+    const mem = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+    return mem.buffer instanceof SharedArrayBuffer;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Computes a safe Stockfish thread count without starving the UI thread.
+ * At least 1 core is always reserved for the browser UI.
  */
 export function computeSafeThreadCount(
   hardwareConcurrency: number,
@@ -73,8 +107,7 @@ export function computeSafeThreadCount(
 }
 
 /**
- * WASM OOM çökmesini önleyecek güvenli Hash (MB) değerini hesaplar.
- * 8+ GB RAM'de 256 MB, 4 GB'da 128 MB, mobil veya bilinmeyen/düşük RAM'de 64 MB.
+ * Computes a safe WASM Hash table size (MB) to prevent mobile OOM crashes.
  */
 export function computeSafeHashMb(
   deviceMemoryGb: number | null,
@@ -97,7 +130,9 @@ export function detectDeviceEngineCapabilities(
     override?.crossOriginIsolated ??
     (hasSelf && self.crossOriginIsolated === true);
   const sharedArrayBuffer =
-    override?.sharedArrayBuffer ?? typeof SharedArrayBuffer === 'function';
+    override?.sharedArrayBuffer ?? canUseSharedWasmThreads();
+  const isRestrictedWebView =
+    override?.isRestrictedWebView ?? detectRestrictedInAppWebView();
 
   const rawCores =
     override?.hardwareConcurrency ??
@@ -126,6 +161,7 @@ export function detectDeviceEngineCapabilities(
   return {
     crossOriginIsolated,
     sharedArrayBuffer,
+    isRestrictedWebView,
     hardwareConcurrency,
     deviceMemoryGb,
     isMobile,
@@ -135,15 +171,17 @@ export function detectDeviceEngineCapabilities(
 }
 
 /**
- * Evil Mittens için çalışma zamanı motor yapılandırmasını çözer:
- * - COOP/COEP aktif + SharedArrayBuffer varsa Tier 1 (`lite-multi`, çoklu çekirdek + Ponder)
- * - Aksi halde otomatik güvenli düşüş Tier 2 (`lite-single`, tek çekirdek)
+ * Resolves the Stockfish 19 Lite runtime profile for the 200 Elo Demon:
+ * - Tier 1 (`lite-multi`): COOP/COEP isolated + SharedArrayBuffer + non-restricted WebView
+ * - Tier 2 (`lite-single`): Automatic safe single-thread fallback for mobile In-App WebViews or non-isolated hosts
  */
-export function resolveEvilMittensRuntimeConfig(
+export function resolveDemonRuntimeConfig(
   capabilities: DeviceEngineCapabilities = detectDeviceEngineCapabilities()
-): EvilMittensRuntimeConfig {
+): DemonRuntimeConfig {
   const canUseMultiThread =
-    capabilities.crossOriginIsolated && capabilities.sharedArrayBuffer;
+    capabilities.crossOriginIsolated &&
+    capabilities.sharedArrayBuffer &&
+    !capabilities.isRestrictedWebView;
 
   if (canUseMultiThread) {
     return {
@@ -168,11 +206,9 @@ export function resolveEvilMittensRuntimeConfig(
   };
 }
 
-export function formatEvilMittensTelemetryBadge(
-  config: EvilMittensRuntimeConfig
-): string {
+export function formatDemonTelemetryBadge(config: DemonRuntimeConfig): string {
   if (config.multiThreaded && config.threads > 1) {
-    return `SF19 · ${config.threads} çekirdek · ${config.hashMb} MB`;
+    return `SF19 · ${config.threads} cores · ${config.hashMb} MB`;
   }
-  return 'SF19 · Tek çekirdek';
+  return 'SF19 · Single-thread';
 }

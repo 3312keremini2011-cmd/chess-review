@@ -358,7 +358,7 @@ export class StockfishClient {
     signal?: AbortSignal
   ): Promise<void> {
     if (signal?.aborted) {
-      throw new DOMException('Analiz iptal edildi', 'AbortError');
+      throw new DOMException('Analysis cancelled', 'AbortError');
     }
 
     const opts: StockfishInitOptions =
@@ -453,8 +453,8 @@ export class StockfishClient {
       this.worker.onerror = (event: ErrorEvent) => {
         const err = new Error(
           event.message
-            ? `Stockfish Worker hatası: ${event.message}`
-            : 'Stockfish Worker başlatılamadı.'
+            ? `Stockfish Worker error: ${event.message}`
+            : 'Failed to initialize Stockfish Worker.'
         );
         this.isReady = false;
         for (const fn of this.errorListeners) {
@@ -522,7 +522,7 @@ export class StockfishClient {
     this.stopPonder();
     if (!this.worker || !this.isReady) return;
     if (signal?.aborted) {
-      throw new DOMException('Analiz iptal edildi', 'AbortError');
+      throw new DOMException('Analysis cancelled', 'AbortError');
     }
     if (this.needsSync) {
       await this.waitForToken('isready', 'readyok', 10_000, signal);
@@ -560,7 +560,7 @@ export class StockfishClient {
       await this.init(targetMultiPv, signal);
     }
     if (signal?.aborted) {
-      throw new DOMException('Analiz iptal edildi', 'AbortError');
+      throw new DOMException('Analysis cancelled', 'AbortError');
     }
 
     if (this.needsSync) {
@@ -587,8 +587,8 @@ export class StockfishClient {
   }
 
   /**
-   * Motoru tam güce sıfırlar (`UCI_LimitStrength = false`, `Skill Level = 20`).
-   * Game Review başlamadan önce veya bot modundan çıkılırken çağrılır.
+   * Resets engine to full strength (`UCI_LimitStrength = false`, `Skill Level = 20`).
+   * Called before Match Autopsy starts or when leaving bot mode.
    */
   resetFullStrength(
     multipv = DEFAULT_MULTIPV,
@@ -606,7 +606,7 @@ export class StockfishClient {
 
   private send(command: string): void {
     if (!this.worker) {
-      throw new Error('Stockfish Worker başlatılmadı.');
+      throw new Error('Stockfish Worker is not initialized.');
     }
     this.worker.postMessage(command);
   }
@@ -635,7 +635,7 @@ export class StockfishClient {
         if (settled) return;
         settled = true;
         cleanup();
-        reject(new Error(`Stockfish yanıt zaman aşımı (${expectedToken})`));
+        reject(new Error(`Stockfish response timeout (${expectedToken})`));
       }, timeoutMs);
 
       const onAbort = () => {

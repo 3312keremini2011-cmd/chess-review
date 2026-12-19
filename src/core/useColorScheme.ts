@@ -6,11 +6,11 @@ const COLOR_SCHEME_KEY = 'color-scheme';
 function readStoredScheme(): ColorSchemePreference {
   try {
     const val = window.localStorage.getItem(COLOR_SCHEME_KEY);
-    if (val === 'light' || val === 'dark') return val;
+    if (val === 'light' || val === 'dark' || val === 'auto') return val;
   } catch {
-    // localStorage erişilemezse sistem tercihini kullan
+    // Fallback to dark mode if localStorage is unavailable
   }
-  return 'auto';
+  return 'dark';
 }
 
 function getSystemScheme(): 'light' | 'dark' {
@@ -40,7 +40,7 @@ function applySchemeToDocument(pref: ColorSchemePreference): void {
 
 export function useColorScheme() {
   const [preference, setPreferenceState] = useState<ColorSchemePreference>(() =>
-    typeof window === 'undefined' ? 'auto' : readStoredScheme()
+    typeof window === 'undefined' ? 'dark' : readStoredScheme()
   );
   const [systemScheme, setSystemScheme] = useState<'light' | 'dark'>(() =>
     getSystemScheme()
@@ -80,13 +80,9 @@ export function useColorScheme() {
     setPreferenceState(next);
     applySchemeToDocument(next);
     try {
-      if (next === 'auto') {
-        window.localStorage.removeItem(COLOR_SCHEME_KEY);
-      } else {
-        window.localStorage.setItem(COLOR_SCHEME_KEY, next);
-      }
+      window.localStorage.setItem(COLOR_SCHEME_KEY, next);
     } catch {
-      // Kalıcılık başarısız olsa da sayfa teması uygulanır
+      // Theme still applies even if persistence fails
     }
   }, []);
 

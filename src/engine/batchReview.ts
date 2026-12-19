@@ -5,6 +5,7 @@ import type {
   BatchReviewDepth,
   BatchReviewProgress,
   BatchReviewResult,
+  BlunderSnapshot,
   PositionEval,
   ReviewedMove,
 } from '../types/review';
@@ -13,6 +14,7 @@ import { createEmptyBadgeCounts } from './badges';
 import {
   classifyMove,
   computeSideStats,
+  formatEvalLabel,
   isShallowBrilliantCandidate,
 } from './classification';
 import { evaluateTerminalPosition, normalizeFenCacheKey } from './gameReview';
@@ -27,8 +29,8 @@ export const BATCH_REVIEW_DEPTHS: ReadonlyArray<{
   depth: BatchReviewDepth;
   label: string;
 }> = [
-  { depth: 8, label: 'Hızlı (8)' },
-  { depth: 12, label: 'Derin (12)' },
+  { depth: 8, label: 'Fast (8)' },
+  { depth: 12, label: 'Deep (12)' },
 ];
 
 export const DEFAULT_BATCH_REVIEW_DEPTH: BatchReviewDepth = 8;
@@ -66,23 +68,23 @@ export async function yieldToMain(): Promise<void> {
 }
 
 /**
- * Tahmini kalan süreyi okunabilir Türkçe biçime çevirir.
+ * Formats estimated remaining time into compact English duration text.
  */
 export function formatEtaMs(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) {
-    return 'Hesaplanıyor...';
+    return 'Calculating...';
   }
   const totalSeconds = Math.max(1, Math.round(ms / 1000));
   if (totalSeconds < 60) {
-    return `~${totalSeconds} sn`;
+    return `~${totalSeconds}s`;
   }
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   if (hours > 0) {
-    return minutes > 0 ? `~${hours} sa ${minutes} dk` : `~${hours} sa`;
+    return minutes > 0 ? `~${hours}h ${minutes}m` : `~${hours}h`;
   }
-  return seconds > 0 ? `~${minutes} dk ${seconds} sn` : `~${minutes} dk`;
+  return seconds > 0 ? `~${minutes}m ${seconds}s` : `~${minutes}m`;
 }
 
 /**
@@ -513,6 +515,42 @@ export async function runBatchGameReview({
       const playerStats = item.playerColor === 'w' ? whiteStats : blackStats;
       const oppStats = item.playerColor === 'w' ? blackStats : whiteStats;
 
+      let worstBlunder: BlunderSnapshot | undefined;
+      for (const rm of tempReviewed) {
+        if (rm.move.color !== item.playerColor) continue;
+        const hadMateBefore =
+          rm.evalBefore.score.type === 'mate' &&
+          (item.playerColor === 'w'
+            ? rm.evalBefore.score.value > 0
+            : rm.evalBefore.score.value < 0);
+        const keptMateAfter =
+          rm.evalAfter.score.type === 'mate' &&
+          (item.playerColor === 'w'
+            ? rm.evalAfter.score.value >= 0
+            : rm.evalAfter.score.value <= 0);
+        const missedMate = hadMateBefore && !keptMateAfter;
+
+        const candidateScore = rm.winLoss + (missedMate ? 25 : 0);
+        const prevScore = worstBlunder
+          ? worstBlunder.winLoss + (worstBlunder.missedMate ? 25 : 0)
+          : -1;
+        if (candidateScore > prevScore && (rm.winLoss >= 8 || missedMate)) {
+          worstBlunder = {
+            fenAfter: rm.move.fenAfter,
+            from: rm.move.from,
+            to: rm.move.to,
+            san: rm.move.san,
+            moveNumber: rm.move.moveNumber,
+            color: rm.move.color,
+            evalBeforeLabel: formatEvalLabel(rm.evalBefore.score),
+            evalAfterLabel: formatEvalLabel(rm.evalAfter.score),
+            winLoss: rm.winLoss,
+            classification: rm.classification,
+            missedMate,
+          };
+        }
+      }
+
       summaries.push({
         id: item.id,
         gameIndex: gIdx,
@@ -531,6 +569,7 @@ export async function runBatchGameReview({
         counts: playerStats.counts,
         pgn: item.pgn,
         source: item.source,
+        worstBlunder,
       });
 
       emitProgress('analyzing', gIdx + 1, fens.length, fens.length);

@@ -33,14 +33,14 @@ interface ChessComModalProps {
   ) => void;
 }
 
-const QUICK_SUGGESTIONS = ['hikaru', 'magnuscarlsen', 'gothamchess', 'fabianocaruana'];
+const QUICK_SUGGESTIONS = ['hikaru', 'magnuscarlsen', 'danielnaroditsky', 'fabianocaruana'];
 
 const TIME_CLASS_LABELS: Record<string, string> = {
-  all: 'Tümü',
+  all: 'All',
   rapid: 'Rapid',
   blitz: 'Blitz',
   bullet: 'Bullet',
-  daily: 'Günlük',
+  daily: 'Daily',
 };
 
 export function ChessComModal({
@@ -130,7 +130,7 @@ export function ChessComModal({
   const searchPlayer = async (rawName: string) => {
     const username = normalizeChessComUsername(rawName);
     if (!username) {
-      setError('Lütfen bir Chess.com kullanıcı adı girin.');
+      setError('Please enter a Chess.com username.');
       return;
     }
 
@@ -190,7 +190,7 @@ export function ChessComModal({
       setError(
         err instanceof Error
           ? err.message
-          : 'Chess.com verileri alınırken hata oluştu.'
+          : 'Failed to load Chess.com profile data.'
       );
     } finally {
       if (abortRef.current === controller) {
@@ -209,7 +209,7 @@ export function ChessComModal({
       setGames(monthGames);
     } catch (err) {
       setParseError(
-        err instanceof Error ? err.message : 'Arşiv maçları yüklenemedi.'
+        err instanceof Error ? err.message : 'Failed to load archive games.'
       );
     } finally {
       setGamesLoading(false);
@@ -225,18 +225,18 @@ export function ChessComModal({
     setParseError(null);
     if (game.rules !== 'chess') {
       setParseError(
-        `Bu maç "${game.rules}" varyantı olduğu için standart satranç motoruyla analiz edilemez.`
+        `This game uses the "${game.rules}" variant and cannot be analyzed by the standard chess engine.`
       );
       return;
     }
     if (!game.pgn) {
-      setParseError('Bu maç için PGN verisi bulunamadı.');
+      setParseError('No PGN data found for this game.');
       return;
     }
 
     const parsed = parsePgnGame(game.pgn, 'chesscom');
     if (!parsed || parsed.moves.length === 0) {
-      setParseError('Maçın PGN verisi çözümlenemedi.');
+      setParseError('Could not parse this game PGN.');
       return;
     }
 
@@ -267,21 +267,21 @@ export function ChessComModal({
         { key: 'rapid', label: 'Rapid', block: stats.rapid },
         { key: 'blitz', label: 'Blitz', block: stats.blitz },
         { key: 'bullet', label: 'Bullet', block: stats.bullet },
-        { key: 'daily', label: 'Günlük', block: stats.daily },
+        { key: 'daily', label: 'Daily', block: stats.daily },
       ] as const).filter((item) => Boolean(item.block))
     : [];
 
   return (
     <ModalDialog
       open={open}
-      title="Chess.com Profil & Maç Analizi"
+      title="Chess.com Profile & Match Autopsy"
       size="lg"
       onClose={onClose}
     >
       <div className="modal-stack">
         <form className="chesscom-search-form" onSubmit={handleSubmit}>
           <label htmlFor={inputId} className="sr-only">
-            Chess.com kullanıcı adı
+            Chess.com username
           </label>
           <input
             id={inputId}
@@ -289,7 +289,7 @@ export function ChessComModal({
             className="text-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Chess.com kullanıcı adı (ör. hikaru, magnuscarlsen)"
+            placeholder="Chess.com username (e.g. hikaru, magnuscarlsen)"
             spellCheck={false}
             autoCorrect="off"
             autoCapitalize="none"
@@ -301,7 +301,7 @@ export function ChessComModal({
             className="btn btn-primary"
             disabled={loading || !query.trim()}
           >
-            {loading ? 'Aranıyor...' : 'Ara'}
+            {loading ? 'Searching...' : 'Search'}
           </button>
         </form>
 
@@ -361,9 +361,9 @@ export function ChessComModal({
                   <div className="cc-realname">{profile.name}</div>
                 )}
                 <div className="cc-meta-line">
-                  <span>Üyelik: {formatUnixDate(profile.joined)}</span>
+                  <span>Joined: {formatUnixDate(profile.joined)}</span>
                   <span>·</span>
-                  <span>Takipçi: {profile.followers.toLocaleString('tr-TR')}</span>
+                  <span>Followers: {profile.followers.toLocaleString('en-US')}</span>
                   <span>·</span>
                   <a
                     href={profile.url}
@@ -371,7 +371,7 @@ export function ChessComModal({
                     rel="noreferrer"
                     className="cc-ext-link"
                   >
-                    <span>Chess.com Profili</span>
+                    <span>Chess.com Profile</span>
                     <ExternalLinkIcon size={12} />
                   </a>
                 </div>
@@ -387,30 +387,30 @@ export function ChessComModal({
                       {block?.current ?? '—'}
                     </div>
                     <div className="cc-stat-sub">
-                      {block?.best ? `En iyi: ${block.best}` : '—'}
+                      {block?.best ? `Peak: ${block.best}` : '—'}
                     </div>
                     <div className="cc-stat-wdl">
-                      <span className="wdl-w">{block?.wins ?? 0}G</span>
-                      <span className="wdl-d">{block?.draws ?? 0}B</span>
-                      <span className="wdl-l">{block?.losses ?? 0}M</span>
+                      <span className="wdl-w">{block?.wins ?? 0}W</span>
+                      <span className="wdl-d">{block?.draws ?? 0}D</span>
+                      <span className="wdl-l">{block?.losses ?? 0}L</span>
                     </div>
                   </div>
                 ))}
                 {stats?.puzzleHighest && (
                   <div className="cc-stat-card">
-                    <div className="cc-stat-label">Bulmaca</div>
+                    <div className="cc-stat-label">Puzzles</div>
                     <div className="cc-stat-value">{stats.puzzleHighest}</div>
                     <div className="cc-stat-sub">
                       {stats.puzzleRushBest
                         ? `Rush: ${stats.puzzleRushBest}`
-                        : 'En yüksek'}
+                        : 'Peak'}
                     </div>
                   </div>
                 )}
               </div>
             )}
 
-            <div className="modal-tabs" role="tablist" aria-label="Chess.com analiz sekmeleri">
+            <div className="modal-tabs" role="tablist" aria-label="Chess.com analysis tabs">
               <button
                 type="button"
                 role="tab"
@@ -418,7 +418,7 @@ export function ChessComModal({
                 className="modal-tab-btn"
                 onClick={() => setActiveTab('games')}
               >
-                Maç Geçmişi
+                Recent Games
               </button>
               <button
                 type="button"
@@ -427,14 +427,14 @@ export function ChessComModal({
                 className="modal-tab-btn"
                 onClick={() => setActiveTab('batch')}
               >
-                Toplu Analiz (2–1000 Maç)
+                Bulk Roast (2–1000 Games)
               </button>
             </div>
 
             {activeTab === 'games' ? (
               <>
                 <div className="cc-games-toolbar">
-                  <div className="cc-filter-group" role="group" aria-label="Süre filtresi">
+                  <div className="cc-filter-group" role="group" aria-label="Time control filter">
                     {(['all', 'rapid', 'blitz', 'bullet', 'daily'] as const).map(
                       (tc) => (
                         <button
@@ -453,7 +453,7 @@ export function ChessComModal({
                   {archives.length > 0 && (
                     <div className="cc-archive-picker">
                       <label htmlFor={archiveSelectId} className="sr-only">
-                        Arşiv ayı
+                        Archive month
                       </label>
                       <select
                         id={archiveSelectId}
@@ -479,10 +479,10 @@ export function ChessComModal({
 
                 <div className="cc-games-list">
                   {gamesLoading ? (
-                    <div className="empty-state">Maçlar yükleniyor...</div>
+                    <div className="empty-state">Loading games...</div>
                   ) : filteredGames.length === 0 ? (
                     <div className="empty-state">
-                      Bu ay ve filtrede kayıtlı maç bulunamadı.
+                      No games found for this month and filter.
                     </div>
                   ) : (
                     filteredGames.slice(0, 40).map((game) => {
@@ -528,8 +528,8 @@ export function ChessComModal({
                               {game.accuracies?.white !== undefined &&
                                 game.accuracies?.black !== undefined && (
                                   <span className="muted">
-                                    Doğruluk: %{game.accuracies.white.toFixed(0)} / %
-                                    {game.accuracies.black.toFixed(0)}
+                                    Accuracy: {game.accuracies.white.toFixed(0)}% /{' '}
+                                    {game.accuracies.black.toFixed(0)}%
                                   </span>
                                 )}
                               {!isStandard && (
@@ -544,7 +544,7 @@ export function ChessComModal({
                               disabled={!isStandard || !game.pgn}
                               onClick={() => handleOpenGame(game, false)}
                             >
-                              Aç
+                              Open
                             </button>
                             <button
                               type="button"
@@ -552,7 +552,7 @@ export function ChessComModal({
                               disabled={!isStandard || !game.pgn}
                               onClick={() => handleOpenGame(game, true)}
                             >
-                              Analiz Et
+                              Autopsy
                             </button>
                           </div>
                         </div>
@@ -563,7 +563,7 @@ export function ChessComModal({
               </>
             ) : (
               <div className="modal-stack">
-                <div className="cc-filter-group" role="group" aria-label="Toplu analiz süre filtresi">
+                <div className="cc-filter-group" role="group" aria-label="Bulk analysis time filter">
                   {(['all', 'rapid', 'blitz', 'bullet', 'daily'] as const).map(
                     (tc) => (
                       <button

@@ -12,8 +12,7 @@ import type {
 } from '../types/chess';
 
 /**
- * Online Multiplayer (Supabase Realtime / WebSocket / WebRTC) ve yerel oyun için
- * hamle iletim soyutlaması. Yerel modda her iki taraf da aynı ekrandan yönetilir.
+ * Move transport abstraction for online multiplayer (Supabase Realtime) and local games.
  */
 export interface GameTransport {
   readonly mode: 'local' | 'online';
@@ -80,13 +79,13 @@ const STALE_CHANNEL_REMOVE_TIMEOUT_MS = 2_000;
 const DIAGNOSTIC_PROBE_TIMEOUT_MS = 5_000;
 
 export const MISSING_SUPABASE_ENV_MESSAGE =
-  'Online mod için .env dosyasına VITE_SUPABASE_URL ve VITE_SUPABASE_PUBLISHABLE_KEY (veya VITE_SUPABASE_ANON_KEY) ekleyin. Yerel mod aktif.';
+  'To enable online multiplayer, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) in your environment. Local mode is active.';
 
 export const INVALID_SUPABASE_URL_MESSAGE =
-  'Geçersiz Supabase URL formatı. VITE_SUPABASE_URL değeri "https://<proje>.supabase.co" biçiminde olmalıdır.';
+  'Invalid Supabase URL format. VITE_SUPABASE_URL must be formatted as "https://<project>.supabase.co".';
 
 export const SECRET_SUPABASE_KEY_MESSAGE =
-  'Güvenlik hatası: Tarayıcıda "sb_secret_..." gizli anahtarı kullanılamaz (Supabase bunu HTTP 401 ile reddeder). Netlify/.env ayarlarında yalnızca "sb_publishable_..." (veya legacy anon) anahtarını kullanın ve açığa çıkan gizli anahtarı Supabase panelinden yenileyin.';
+  'Security error: A "sb_secret_..." key cannot be used in the browser (Supabase rejects it with HTTP 401). Use only "sb_publishable_..." (or legacy anon) in Cloudflare Pages / .env settings and rotate the exposed secret key in Supabase.';
 
 let cachedClient: { key: string; client: SupabaseClient } | null = null;
 let warnedLeakedAnonSecret = false;
@@ -128,8 +127,8 @@ function readSupabaseKey(
     if (anon && isSecretSupabaseKey(anon) && !warnedLeakedAnonSecret) {
       warnedLeakedAnonSecret = true;
       console.warn(
-        '[SupabaseGameTransport] VITE_SUPABASE_ANON_KEY içinde "sb_secret_..." gizli anahtarı tespit edildi. ' +
-          'Bağlantı için VITE_SUPABASE_PUBLISHABLE_KEY kullanılıyor, ancak gizli anahtarı dağıtım ortamından hemen silip Supabase panelinden yenileyin.'
+        '[SupabaseGameTransport] Detected a "sb_secret_..." key in VITE_SUPABASE_ANON_KEY. ' +
+          'Using VITE_SUPABASE_PUBLISHABLE_KEY instead — remove the secret key from your deployment environment and rotate it in Supabase.'
       );
     }
     return publishable;
@@ -227,7 +226,7 @@ export function formatRealtimeError(
     lower.includes('jwt') ||
     lower.includes('apikey')
   ) {
-    return 'Supabase kimlik doğrulaması reddedildi. VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY değerinin geçerli bir Publishable/Anon anahtarı olduğunu ve boşluk/tırnak içermediğini kontrol edin.';
+    return 'Supabase authentication rejected. Verify VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY is a valid Publishable/Anon key with no spaces or quotes.';
   }
 
   if (
@@ -235,7 +234,7 @@ export function formatRealtimeError(
     lower.includes('timed out') ||
     lower.includes('timeout')
   ) {
-    return `Oda bağlantısı zaman aşımına uğradı (oda: ${roomCode}). İnternet bağlantınızı veya Supabase Realtime servisinin aktif olduğunu kontrol edin.`;
+    return `Room connection timed out (room: ${roomCode}). Check your internet connection or verify Supabase Realtime is enabled.`;
   }
 
   if (
@@ -249,10 +248,10 @@ export function formatRealtimeError(
     lower.includes('enotfound') ||
     lower.includes('offline')
   ) {
-    return `WebSocket bağlantısı kurulamadı (oda: ${roomCode}). API anahtarını (Publishable/Anon), VITE_SUPABASE_URL adresini veya tarayıcı gizlilik/ağ engelleyicilerini kontrol edin.`;
+    return `WebSocket connection failed (room: ${roomCode}). Check your Publishable/Anon API key, VITE_SUPABASE_URL, or browser privacy/network blockers.`;
   }
 
-  return `Realtime oda kanalına bağlanılamadı (oda: ${roomCode}). WebSocket bağlantısını ve Supabase Realtime proje ayarlarını kontrol edin.`;
+  return `Could not connect to Realtime room channel (room: ${roomCode}). Check WebSocket access and Supabase Realtime project settings.`;
 }
 
 export async function diagnoseRealtimeFailure(
@@ -269,7 +268,7 @@ export async function diagnoseRealtimeFailure(
   if (!fetchImpl) return fallback;
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return `İnternet bağlantısı çevrimdışı görünüyor (oda: ${roomCode}). Bağlantınızı kontrol edip tekrar deneyin.`;
+    return `Your connection appears to be offline (room: ${roomCode}). Reconnect and try again.`;
   }
 
   let signal: AbortSignal | undefined = parentSignal;
@@ -296,20 +295,20 @@ export async function diagnoseRealtimeFailure(
       try {
         bodyText = (await response.text()).toLowerCase();
       } catch {
-        // yanıt gövdesi okunamadı
+        // Response body unreadable
       }
       if (bodyText.includes('secret')) {
         return SECRET_SUPABASE_KEY_MESSAGE;
       }
-      return `Supabase kimlik doğrulaması reddedildi (HTTP ${response.status}, oda: ${roomCode}). Dağıtım veya .env içindeki VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY anahtarının geçerli bir Publishable/Anon anahtarı olduğunu doğrulayın.`;
+      return `Supabase authentication rejected (HTTP ${response.status}, room: ${roomCode}). Verify VITE_SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_ANON_KEY is a valid Publishable/Anon key.`;
     }
 
     if (response.status === 404 || response.status >= 500) {
-      return `Supabase sunucusu HTTP ${response.status} yanıtı verdi (oda: ${roomCode}). VITE_SUPABASE_URL adresini ve Supabase projesinin aktif olduğunu kontrol edin.`;
+      return `Supabase server returned HTTP ${response.status} (room: ${roomCode}). Verify VITE_SUPABASE_URL and ensure the project is active.`;
     }
 
     if (response.ok) {
-      return `Supabase API erişilebilir ancak WebSocket (wss://) bağlantısı kurulamadı (oda: ${roomCode}). Tarayıcı gizlilik kalkanı, eklentiler, VPN veya ağ güvenlik duvarı WebSocket bağlantısını engelliyor olabilir.`;
+      return `Supabase API is reachable, but WebSocket (wss://) failed (room: ${roomCode}). A browser privacy shield, extension, VPN, or firewall may be blocking WebSockets.`;
     }
   } catch (probeErr) {
     if (
@@ -318,7 +317,7 @@ export async function diagnoseRealtimeFailure(
     ) {
       return fallback;
     }
-    return `Supabase sunucusuna erişilemedi (oda: ${roomCode}). İnternet bağlantınızı, VITE_SUPABASE_URL adresini veya tarayıcı engelleyicilerini kontrol edin.`;
+    return `Could not reach Supabase server (room: ${roomCode}). Check your internet connection, VITE_SUPABASE_URL, or browser blockers.`;
   }
 
   return fallback;
@@ -458,7 +457,7 @@ export class LocalPassAndPlayTransport implements GameTransport {
   }
 
   resign(_side: PieceColor): void {
-    // Yerel modda uzak sunucuya bildirim gerekmez.
+    // No remote broadcast needed in local mode.
   }
 
   onRemoteMove(_handler: (move: MoveAttempt) => void): () => void {
@@ -519,7 +518,7 @@ export class SupabaseGameTransport implements GameTransport {
   constructor(options: SupabaseTransportOptions) {
     const normalized = normalizeRoomCode(options.roomCode);
     if (!isValidRoomCode(normalized)) {
-      throw new Error('Geçersiz oda kodu. 5 haneli bir kod gereklidir.');
+      throw new Error('Invalid room code. A 5-character code is required.');
     }
 
     this.roomCode = normalized;
@@ -684,13 +683,13 @@ export class SupabaseGameTransport implements GameTransport {
   ): void {
     if (this.disposed || this.channel !== failedChannel) return;
 
-    // Eski kanalı hemen ayır ve temizle ki Phoenix iç rejoinTimer'ı yeniden hata üreterek yarışmasın
+    // Detach and clean up old channel immediately so Phoenix rejoinTimer doesn't race
     this.channel = null;
     const cleanupPromise = this.removeStaleChannels([failedChannel]);
     const reason = formatRealtimeError(channelStatus, err, this.roomCode);
 
     if (this.retryCount >= this.maxRetries) {
-      console.error('[SupabaseGameTransport] Realtime oda bağlantısı başarısız:', {
+      console.error('[SupabaseGameTransport] Realtime room connection failed:', {
         roomCode: this.roomCode,
         channelStatus,
         error: err,
@@ -719,7 +718,7 @@ export class SupabaseGameTransport implements GameTransport {
 
     this.setStatus(
       'connecting',
-      `Bağlantı yeniden deneniyor (${attempt}/${this.maxRetries})...`
+      `Retrying connection (${attempt}/${this.maxRetries})...`
     );
 
     this.clearRetryTimer();
@@ -947,7 +946,7 @@ export class SupabaseGameTransport implements GameTransport {
           payload: next.payload,
         });
       } catch {
-        // geçici ağ hatalarını yoksay
+        // Ignore transient network errors
       }
     }
   }

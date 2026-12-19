@@ -31,7 +31,7 @@ export function EvalBar({ evaluation, orientation = 'w' }: EvalBarProps) {
       <div
         className={`eval-bar${isFlipped ? ' flipped' : ''}`}
         role="meter"
-        aria-label="Konum değerlendirmesi"
+        aria-label="Position evaluation"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(winWhite)}

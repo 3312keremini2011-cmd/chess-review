@@ -25,8 +25,8 @@ export const SINGLE_REVIEW_DEPTHS: ReadonlyArray<{
   depth: SingleReviewDepth;
   label: string;
 }> = [
-  { depth: 12, label: 'Hızlı (12)' },
-  { depth: 15, label: 'Derin (15)' },
+  { depth: 12, label: 'Fast (12)' },
+  { depth: 15, label: 'Deep (15)' },
 ];
 
 export const DEFAULT_SINGLE_REVIEW_DEPTH: SingleReviewDepth = 12;
@@ -109,7 +109,7 @@ export async function runGameReview({
 
   try {
     await client.init(DEFAULT_MULTIPV, signal);
-    // Game Review daima tam güçte (UCI_LimitStrength = false, Skill Level = 20) çalışır
+    // Match Autopsy always runs at full strength (UCI_LimitStrength = false, Skill Level = 20)
     await client.resetFullStrength(DEFAULT_MULTIPV, signal);
 
     const initialFen = moves.length > 0 ? moves[0].fenBefore : START_FEN;
@@ -120,7 +120,7 @@ export async function runGameReview({
 
     for (let i = 0; i < fens.length; i++) {
       if (signal?.aborted) {
-        throw new DOMException('Analiz iptal edildi', 'AbortError');
+        throw new DOMException('Analysis cancelled', 'AbortError');
       }
 
       onProgress?.({

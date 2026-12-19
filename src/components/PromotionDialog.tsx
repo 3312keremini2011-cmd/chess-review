@@ -11,10 +11,10 @@ interface PromotionDialogProps {
 }
 
 const PROMOTION_OPTIONS: { piece: PromotionPiece; label: string }[] = [
-  { piece: 'q', label: 'Vezir' },
-  { piece: 'r', label: 'Kale' },
-  { piece: 'b', label: 'Fil' },
-  { piece: 'n', label: 'At' },
+  { piece: 'q', label: 'Queen' },
+  { piece: 'r', label: 'Rook' },
+  { piece: 'b', label: 'Bishop' },
+  { piece: 'n', label: 'Knight' },
 ];
 
 export function PromotionDialog({
@@ -58,7 +58,7 @@ export function PromotionDialog({
     >
       <div className="dialog-body">
         <h1 id="promotion-dialog-title" className="dialog-title">
-          Terfi Taşı Seçin
+          Choose Promotion Piece
         </h1>
         <form method="dialog" className="promo-grid">
           {PROMOTION_OPTIONS.map((opt, idx) => (
@@ -78,7 +78,7 @@ export function PromotionDialog({
         </form>
         <form method="dialog">
           <button type="submit" value="" className="btn" style={{ width: '100%' }}>
-            İptal
+            Cancel
           </button>
         </form>
       </div>

@@ -8,7 +8,7 @@ import {
   parsePgnGame,
 } from '../core/chessRules';
 import { detectOpening } from '../engine/openingBook';
-import { turkishCoachProvider } from '../extensions/coach';
+import { evilCoachProvider } from '../extensions/coach';
 import type { MoveClassification } from '../types/review';
 
 const SAMPLE_CHESSCOM_PGN = `[Event "Live Chess"]
@@ -89,7 +89,7 @@ describe('PGN import/export, FEN, ECO Opening Detection & Turkish Coach', () => 
     if (timeoutRes.status === 'finished') {
       expect(timeoutRes.winner).toBe('b');
       expect(timeoutRes.reason).toBe('timeout');
-      expect(timeoutRes.message).toContain('Süre Bitti');
+      expect(timeoutRes.message).toContain('Time Out');
     }
 
     const drawRes = evaluateGameResult(START_FEN, null, undefined, {
@@ -150,7 +150,7 @@ describe('PGN import/export, FEN, ECO Opening Detection & Turkish Coach', () => 
     ];
 
     for (const cls of classes) {
-      const comment = turkishCoachProvider.getComment({
+      const comment = evilCoachProvider.getComment({
         ply: 6,
         san: 'Nf3',
         uci: 'g1f3',

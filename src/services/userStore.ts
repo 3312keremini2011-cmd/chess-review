@@ -10,7 +10,7 @@ const USERS_STORAGE_KEY = 'chess_review_users_v1';
 const ACTIVE_USER_KEY = 'chess_review_active_user_v1';
 const BOARD_THEME_KEY = 'chess_review_board_theme_v1';
 const SHOW_COORDS_KEY = 'chess_review_show_coords_v1';
-/** Mevcut tüm kullanıcıların ELO'sunu yalnızca bu güncellemeye özel bir kez 400'e sıfırlayan migration bayrağı */
+/** One-time migration flag resetting existing local accounts to 400 Elo */
 export const ELO_RESET_400_MIGRATION_KEY = 'chess_review_elo_reset_400_v1';
 
 const AVATAR_PALETTE = [
@@ -120,7 +120,7 @@ async function hashPassword(password: string, salt: string): Promise<string> {
       .join('');
   }
 
-  // Test veya non-secure ortamlar için deterministik FNV-1a yedek özeti
+  // Deterministic FNV-1a fallback digest for tests or non-secure contexts
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -158,16 +158,12 @@ function saveAllStoredUsers(users: StoredUserRecord[]): void {
   try {
     storage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
   } catch {
-    // kota dolu olabilir
+    // Storage quota may be full
   }
 }
 
 /**
- * Tek seferlik ELO 400 sıfırlama migration'ı:
- * - Daha önce çalışmadıysa (`chess_review_elo_reset_400_v1 !== '1'`), kayıtlı tüm kullanıcıların
- *   tüm oyun türlerindeki (`bullet`, `blitz`, `rapid`, `classical`, `puzzle`) ELO değerlerini
- *   bir kez `400` yapar ve bayrağı kalıcı olarak işaretler.
- * - Sonraki sayfa yenilemelerinde tekrar sıfırlamaz; yeni maçlarda ELO normal şekilde değişir.
+ * One-time 400 Elo baseline migration for local accounts.
  */
 export function ensureInitialEloResetMigration(): boolean {
   const storage = getStorage();
@@ -255,22 +251,22 @@ export async function registerUser(input: {
   if (username.length < 3 || username.length > 24) {
     return {
       ok: false,
-      error: 'Kullanıcı adı 3–24 karakter arası (harf, rakam, _, .) olmalıdır.',
+      error: 'Username must be 3–24 characters (letters, numbers, _, .).',
     };
   }
   if (!email || !email.includes('@')) {
-    return { ok: false, error: 'Geçerli bir e-posta adresi girin.' };
+    return { ok: false, error: 'Please enter a valid email address.' };
   }
   if (input.password.length < 6) {
-    return { ok: false, error: 'Parola en az 6 karakter olmalıdır.' };
+    return { ok: false, error: 'Password must be at least 6 characters.' };
   }
 
   const users = loadAllStoredUsers();
   if (users.some((u) => u.username === username)) {
-    return { ok: false, error: 'Bu kullanıcı adı zaten alınmış.' };
+    return { ok: false, error: 'That username is already taken.' };
   }
   if (users.some((u) => u.email === email)) {
-    return { ok: false, error: 'Bu e-posta adresiyle kayıtlı bir hesap var.' };
+    return { ok: false, error: 'An account with that email already exists.' };
   }
 
   const salt = createId('salt');
@@ -332,7 +328,7 @@ export async function loginUser(input: {
   if (!idRaw || !input.password) {
     return {
       ok: false,
-      error: 'Kullanıcı adı / e-posta ve parola gereklidir.',
+      error: 'Username / email and password are required.',
     };
   }
 
@@ -341,12 +337,12 @@ export async function loginUser(input: {
     (u) => u.username === normalizeUsername(idRaw) || u.email === idRaw
   );
   if (!found) {
-    return { ok: false, error: 'Hesap bulunamadı.' };
+    return { ok: false, error: 'Account not found.' };
   }
 
   const candidateHash = await hashPassword(input.password, found.passwordSalt);
   if (candidateHash !== found.passwordHash) {
-    return { ok: false, error: 'Parola hatalı.' };
+    return { ok: false, error: 'Incorrect password.' };
   }
 
   getStorage()?.setItem(ACTIVE_USER_KEY, found.id);
@@ -574,16 +570,19 @@ export function getLeaderboard(
 
 export function loadBoardTheme(): BoardThemeId {
   const val = getStorage()?.getItem(BOARD_THEME_KEY);
+  if (val === 'classic') return 'emerald';
+  if (val === 'tournament') return 'slate';
   if (
+    val === 'midnight' ||
+    val === 'emerald' ||
     val === 'amber' ||
-    val === 'classic' ||
     val === 'wood' ||
     val === 'ocean' ||
-    val === 'tournament'
+    val === 'slate'
   ) {
     return val;
   }
-  return 'amber';
+  return 'midnight';
 }
 
 export function saveBoardTheme(theme: BoardThemeId): void {

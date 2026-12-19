@@ -1,13 +1,10 @@
 import type {
   GameReviewResult,
-  ReviewedMove,
   SingleReviewDepth,
 } from '../types/review';
-import type { CoachFeedback } from '../extensions/coach';
 import { BADGE_META, BADGE_ORDER } from '../engine/badges';
 import { SINGLE_REVIEW_DEPTHS } from '../engine/gameReview';
-import { BadgeIcon, NextMoveIcon } from './Icons';
-import { CoachCard } from './CoachCard';
+import { BadgeIcon, DiamondSparkIcon, NextMoveIcon } from './Icons';
 
 export function EvalAdvantageGraph({
   review,
@@ -51,7 +48,7 @@ export function EvalAdvantageGraph({
         viewBox={`0 0 ${w} ${h}`}
         className="eval-graph-svg"
         role="img"
-        aria-label="Avantaj grafiği — hamleye gitmek için tıklayın"
+        aria-label="Advantage graph — click to jump to a move"
         onClick={(e) => {
           if (!onSelectPly) return;
           const rect = e.currentTarget.getBoundingClientRect();
@@ -108,8 +105,8 @@ export function EvalAdvantageGraph({
 
 export function ReviewBadgeBreakdown({
   review,
-  whiteName = 'Beyaz',
-  blackName = 'Siyah',
+  whiteName = 'White',
+  blackName = 'Black',
 }: {
   review: GameReviewResult;
   whiteName?: string;
@@ -117,10 +114,10 @@ export function ReviewBadgeBreakdown({
 }) {
   return (
     <div className="badge-table-scroll">
-      <table className="badge-table" aria-label="Rozet dağılımı">
+      <table className="badge-table" aria-label="Move classification breakdown">
         <thead>
           <tr>
-            <th>Sınıf</th>
+            <th>Class</th>
             <th title={whiteName}>{whiteName}</th>
             <th title={blackName}>{blackName}</th>
           </tr>
@@ -168,39 +165,34 @@ interface ReviewSummaryProps {
   review: GameReviewResult;
   reviewDepth: SingleReviewDepth;
   isReanalyzing?: boolean;
-  activeReviewedMove: ReviewedMove | null;
   activePly?: number;
   totalMoves: number;
-  coachFeedback?: CoachFeedback | null;
-  openingName?: string | null;
   whiteName?: string;
   blackName?: string;
   activeTab: 'overview' | 'moves' | 'badges';
   onSelectTab: (tab: 'overview' | 'moves' | 'badges') => void;
   onSelectDepth: (depth: SingleReviewDepth) => void;
   onSelectPly?: (ply: number) => void;
+  onShareReceipt?: () => void;
 }
 
 /**
- * Chess.com Game Review düzeni (1. görsel Özet + 2. görsel Hamle İncelemesi):
- * - Hamle incelemesinde (2. görsel) Koç Levy çok daha geniş yer kaplar, altında ana
- *   "Sonraki" düğmesi bulunur ve hamle listesi daha kompakt tutulur.
+ * BriChess Match Autopsy summary controls (Summary / Inspect / Badges + Depth D12/D15).
+ * Note: Evil Coach renders standalone ABOVE the SidePanel in App.tsx.
  */
 export function ReviewSummary({
   review,
   reviewDepth,
   isReanalyzing = false,
-  activeReviewedMove,
   activePly = 0,
   totalMoves,
-  coachFeedback,
-  openingName,
-  whiteName = 'Beyaz',
-  blackName = 'Siyah',
+  whiteName = 'White',
+  blackName = 'Black',
   activeTab,
   onSelectTab,
   onSelectDepth,
   onSelectPly,
+  onShareReceipt,
 }: ReviewSummaryProps) {
   const totalBrilliants =
     review.white.counts.brilliant + review.black.counts.brilliant;
@@ -208,12 +200,11 @@ export function ReviewSummary({
 
   return (
     <div className={`review-summary review-summary--${activeTab}`}>
-      {/* Üst Kompakt Çubuk: Sekmeler (Özet / İncele / Rozetler) + Derinlik (D12 / D15) */}
       <div className="review-top-toolbar">
         <div
           className="review-subtabs"
           role="tablist"
-          aria-label="Analiz görünümü"
+          aria-label="Autopsy view"
         >
           <button
             type="button"
@@ -222,7 +213,7 @@ export function ReviewSummary({
             className={`review-subtab-btn${activeTab === 'overview' ? ' active' : ''}`}
             onClick={() => onSelectTab('overview')}
           >
-            Özet
+            Summary
           </button>
           <button
             type="button"
@@ -231,7 +222,7 @@ export function ReviewSummary({
             className={`review-subtab-btn${activeTab === 'moves' ? ' active' : ''}`}
             onClick={() => onSelectTab('moves')}
           >
-            İncele
+            Inspect
           </button>
           <button
             type="button"
@@ -240,9 +231,9 @@ export function ReviewSummary({
             className={`review-subtab-btn${activeTab === 'badges' ? ' active' : ''}`}
             onClick={() => onSelectTab('badges')}
           >
-            <span>Rozet</span>
+            <span>Badges</span>
             {totalBrilliants > 0 && (
-              <span className="subtab-brilliant-dot" title="Parlak hamle bulundu">
+              <span className="subtab-brilliant-dot" title="Brilliant move found">
                 !!
               </span>
             )}
@@ -252,7 +243,7 @@ export function ReviewSummary({
         <div
           className="depth-selector depth-selector--compact"
           role="group"
-          aria-label="Analiz derinliği"
+          aria-label="Analysis depth"
         >
           {SINGLE_REVIEW_DEPTHS.map((opt) => {
             const active = reviewDepth === opt.depth;
@@ -266,8 +257,8 @@ export function ReviewSummary({
                 onClick={() => onSelectDepth(opt.depth)}
                 title={
                   review.depth !== opt.depth
-                    ? `Maçı ${opt.label} derinliğiyle yeniden analiz et`
-                    : `${opt.label} ile analiz edildi`
+                    ? `Re-analyze game at ${opt.label}`
+                    : `Analyzed at ${opt.label}`
                 }
               >
                 D{opt.depth}
@@ -277,16 +268,17 @@ export function ReviewSummary({
         </div>
       </div>
 
-      {/* GothamChess (Koç Levy) — İncele modunda ekstra geniş alan! */}
-      <CoachCard
-        review={review}
-        activeReviewedMove={activeTab === 'overview' ? null : activeReviewedMove}
-        coachFeedback={activeTab === 'overview' ? null : (coachFeedback ?? null)}
-        openingName={openingName}
-        variant={activeTab === 'moves' ? 'review' : 'overview'}
-      />
+      {onShareReceipt && (
+        <button
+          type="button"
+          className="receipt-cta-btn"
+          onClick={onShareReceipt}
+        >
+          <DiamondSparkIcon size={13} />
+          <span>Share Ego Receipt (9:16)</span>
+        </button>
+      )}
 
-      {/* 2. Görsel Tarzı Ana "Sonraki" Düğmesi (İncele görünümünde Koçun hemen altında) */}
       {activeTab === 'moves' && onSelectPly && (
         <button
           type="button"
@@ -294,12 +286,11 @@ export function ReviewSummary({
           disabled={!canGoNext}
           onClick={() => onSelectPly(Math.min(totalMoves, activePly + 1))}
         >
-          <span>{canGoNext ? 'Sonraki Hamle' : 'Analiz Tamamlandı'}</span>
+          <span>{canGoNext ? 'Next Move' : 'Autopsy Complete'}</span>
           {canGoNext && <NextMoveIcon size={16} />}
         </button>
       )}
 
-      {/* 1. Görsel Tarzı Özet Görünümü: Grafik + Doğruluk Kartları + Rozet Özeti */}
       {activeTab === 'overview' && (
         <>
           <EvalAdvantageGraph
@@ -317,7 +308,7 @@ export function ReviewSummary({
                 {whiteName}
               </span>
               <span className="accuracy-value">
-                %{review.white.accuracy.toFixed(1)}
+                {review.white.accuracy.toFixed(1)}%
               </span>
             </div>
             <div className="accuracy-card accuracy-black">
@@ -325,7 +316,7 @@ export function ReviewSummary({
                 {blackName}
               </span>
               <span className="accuracy-value">
-                %{review.black.accuracy.toFixed(1)}
+                {review.black.accuracy.toFixed(1)}%
               </span>
             </div>
           </div>

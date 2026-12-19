@@ -3,10 +3,10 @@ import type { MoveAttempt, PieceColor, PromotionPiece } from '../types/chess';
 import type { EvalScore, PvLine } from '../types/review';
 import { parseUci } from '../core/chessRules';
 import type { SearchSpec } from './stockfishClient';
-import type { EvilMittensEvent } from './evilMittensTaunts';
+import type { DemonBotEvent } from './demonBotTaunts';
 
-export type EvilMittensPlayStyle = 'cat_and_mouse' | 'ruthless';
-export type EvilMittensPhase =
+export type DemonBotPlayStyle = 'cat_and_mouse' | 'ruthless';
+export type DemonBotPhase =
   | 'troll_opening'
   | 'crushing'
   | 'cat_and_mouse'
@@ -17,9 +17,9 @@ export const CAT_AND_MOUSE_MIN_CANDIDATE_CP = 450;
 export const CAT_AND_MOUSE_MAX_HALFMOVE = 65;
 export const CAT_AND_MOUSE_MIN_TIME_MS = 25_000;
 export const CAT_AND_MOUSE_MAX_STREAK = 7;
-export const EVIL_MITTENS_BLUNDER_DELTA_CP = 220;
+export const DEMON_BOT_BLUNDER_DELTA_CP = 220;
 
-export const EVIL_MITTENS_WHITE_TROLL_OPENINGS: readonly string[] = [
+export const DEMON_BOT_WHITE_TROLL_OPENINGS: readonly string[] = [
   'a2a3',
   'h2h3',
   'e2e3',
@@ -27,16 +27,13 @@ export const EVIL_MITTENS_WHITE_TROLL_OPENINGS: readonly string[] = [
   'b1c3',
 ];
 
-export const EVIL_MITTENS_BLACK_TROLL_OPENINGS: readonly string[] = [
+export const DEMON_BOT_BLACK_TROLL_OPENINGS: readonly string[] = [
   'a7a6',
   'h7h6',
   'b7b6',
   'e7e6',
 ];
 
-/**
- * Tekrar kontrolü için FEN'i taş yerleşimi + sıra + rok + en passant bileşenlerine indirger.
- */
 export function normalizePositionKey(fen: string): string {
   const parts = fen.trim().split(/\s+/);
   return parts.slice(0, 4).join(' ');
@@ -59,10 +56,6 @@ export function buildPositionKeyCounts(
   return counts;
 }
 
-/**
- * Beyaz perspektifindeki Stockfish EvalScore değerini bot perspektifinde centipawn'a çevirir.
- * Zorunlu mat pozitifse +90.000..+99.900 bandında (daha kısa mat daha yüksek puan) döner.
- */
 export function evalScoreToBotCp(
   score: EvalScore,
   botColor: PieceColor
@@ -81,9 +74,6 @@ export function evalScoreToBotCp(
   return 0;
 }
 
-/**
- * Bot lehine zorunlu mat varsa kaç hamlede mat olduğunu döner; yoksa null.
- */
 export function getBotMateInMoves(
   score: EvalScore,
   botColor: PieceColor
@@ -93,10 +83,6 @@ export function getBotMateInMoves(
   return signed > 0 ? signed : null;
 }
 
-/**
- * İlk 5 hamlede (<= 10 ply) oyuncunun Çoban Matı / erken vezir tuzağı (Qh5, Qf3, Bc4+Ng5 vb.)
- * kurup kurmadığını tespit eder.
- */
 export function detectCheapTrick(
   fen: string,
   uciMoves: readonly string[],
@@ -109,9 +95,11 @@ export function detectCheapTrick(
   );
 
   if (botColor === 'b') {
-    // Oyuncu Beyaz: erken Qh5, Qf3, veya Bc4 + Ng5/Qh5/Qf3 kombinasyonları
     const hasEarlyQueenSortie = playerMoves.some(
-      (m) => m === 'd1h5' || m === 'd1f3' || m.endsWith('h5') && m.startsWith('d1')
+      (m) =>
+        m === 'd1h5' ||
+        m === 'd1f3' ||
+        (m.endsWith('h5') && m.startsWith('d1'))
     );
     if (hasEarlyQueenSortie) return true;
 
@@ -119,7 +107,6 @@ export function detectCheapTrick(
     const hasNg5 = playerMoves.some((m) => m === 'f3g5' || m === 'e4g5');
     if (hasBc4 && hasNg5) return true;
   } else {
-    // Oyuncu Siyah: erken Qh4, Qf6, veya Bc5 + Ng4 kombinasyonları
     const hasEarlyQueenSortie = playerMoves.some(
       (m) => m === 'd8h4' || m === 'd8f6'
     );
@@ -130,11 +117,11 @@ export function detectCheapTrick(
     if (hasBc5 && hasNg4) return true;
   }
 
-  // Ek tahta taraması: erken vezir rakip kampa yaklaşmış mı?
   try {
     const chess = new Chess(fen);
     const playerColor: PieceColor = botColor === 'w' ? 'b' : 'w';
-    const queenTargets = playerColor === 'w' ? (['h5', 'f3'] as const) : (['h4', 'f6'] as const);
+    const queenTargets =
+      playerColor === 'w' ? (['h5', 'f3'] as const) : (['h4', 'f6'] as const);
     for (const sq of queenTargets) {
       const piece = chess.get(sq);
       if (piece && piece.color === playerColor && piece.type === 'q') {
@@ -142,7 +129,7 @@ export function detectCheapTrick(
       }
     }
   } catch {
-    // FEN geçersizse yoksay
+    // Ignore invalid FEN
   }
 
   return false;
@@ -153,16 +140,12 @@ export interface TrollOpeningSelection {
   cheapTrickDetected: boolean;
 }
 
-/**
- * Faz 1 — Troll Açılış Seçici.
- * Yalnızca `cat_and_mouse` tarzında, ilk 1–2 hamlede (`nextPly <= 4`) ve erken tuzak yoksa çalışır.
- */
-export function pickEvilMittensOpeningMove(params: {
+export function pickDemonBotOpeningMove(params: {
   fen: string;
   nextPly: number;
   uciMoves: readonly string[];
   botColor: PieceColor;
-  playStyle: EvilMittensPlayStyle;
+  playStyle: DemonBotPlayStyle;
   rng?: () => number;
 }): TrollOpeningSelection {
   const {
@@ -176,12 +159,10 @@ export function pickEvilMittensOpeningMove(params: {
 
   const cheapTrickDetected = detectCheapTrick(fen, uciMoves, botColor);
 
-  // Acımasız modda asla troll açılış yapma
   if (playStyle !== 'cat_and_mouse') {
     return { move: null, cheapTrickDetected };
   }
 
-  // Çoban matı / erken vezir tuzağı algılandıysa troll açılışı hemen iptal et
   if (cheapTrickDetected) {
     return { move: null, cheapTrickDetected: true };
   }
@@ -197,7 +178,6 @@ export function pickEvilMittensOpeningMove(params: {
     return { move: null, cheapTrickDetected: false };
   }
 
-  // Şah altındaysa troll açılış yapma
   if (chess.isCheck()) {
     return { move: null, cheapTrickDetected: false };
   }
@@ -215,17 +195,15 @@ export function pickEvilMittensOpeningMove(params: {
 
   const pool =
     botColor === 'w'
-      ? EVIL_MITTENS_WHITE_TROLL_OPENINGS
-      : EVIL_MITTENS_BLACK_TROLL_OPENINGS;
+      ? DEMON_BOT_WHITE_TROLL_OPENINGS
+      : DEMON_BOT_BLACK_TROLL_OPENINGS;
 
-  // 2. hamlede (ply 3-4) yalnızca konum tamamen sakinse (rakip taş tehdidi/yakalama fırsatı yoksa) troll devam et
   if (nextPly >= 3) {
     const oppColor: PieceColor = botColor === 'w' ? 'b' : 'w';
     const hasCaptureAvailable = legalMoves.some((m) => Boolean(m.captured));
     if (hasCaptureAvailable) {
       return { move: null, cheapTrickDetected: false };
     }
-    // Botun taşlarından biri saldırı altındaysa tam güç Stockfish'e devret
     const board = chess.board();
     for (const row of board) {
       for (const cell of row) {
@@ -236,7 +214,6 @@ export function pickEvilMittensOpeningMove(params: {
         }
       }
     }
-    // 2. hamlede %50 olasılıkla troll devam, %50 doğrudan Stockfish
     if (rng() >= 0.5) {
       return { move: null, cheapTrickDetected: false };
     }
@@ -246,12 +223,14 @@ export function pickEvilMittensOpeningMove(params: {
   for (const uci of pool) {
     const attempt = legalByUci.get(uci);
     if (!attempt) continue;
-    // Aday oynandığında botun o karesi rakip tarafından hemen yenebiliyorsa ele
     try {
       const sim = new Chess(fen);
       sim.move(attempt);
       const oppColor: PieceColor = botColor === 'w' ? 'b' : 'w';
-      if (sim.isAttacked(attempt.to, oppColor) && !sim.isAttacked(attempt.to, botColor)) {
+      if (
+        sim.isAttacked(attempt.to, oppColor) &&
+        !sim.isAttacked(attempt.to, botColor)
+      ) {
         continue;
       }
       candidates.push(attempt);
@@ -274,14 +253,11 @@ export function pickEvilMittensOpeningMove(params: {
   };
 }
 
-/**
- * Faz 2 — Süresiz ve süreli oyunlar için optimal Stockfish arama kısıtını planlar.
- */
-export function planEvilMittensSearchSpec(params: {
+export function planDemonBotSearchSpec(params: {
   clocks: { w: number; b: number } | null;
   incrementMs: number;
   botColor: PieceColor;
-  playStyle: EvilMittensPlayStyle;
+  playStyle: DemonBotPlayStyle;
   pieceCount: number;
 }): SearchSpec {
   const { clocks, incrementMs, botColor, playStyle, pieceCount } = params;
@@ -290,7 +266,10 @@ export function planEvilMittensSearchSpec(params: {
     const botTimeMs = Math.max(50, Math.round(clocks[botColor]));
     const maxMovetimeMs =
       botTimeMs < 20_000
-        ? Math.max(150, Math.min(900, Math.round(botTimeMs * 0.08 + incrementMs * 0.5)))
+        ? Math.max(
+            150,
+            Math.min(900, Math.round(botTimeMs * 0.08 + incrementMs * 0.5))
+          )
         : botTimeMs < 90_000
           ? 2800
           : 5500;
@@ -305,13 +284,7 @@ export function planEvilMittensSearchSpec(params: {
     };
   }
 
-  // Süresiz mod: sadeleşen oyun sonlarında 1800ms zaten 24-35+ derinliğe ulaşır; karmaşık orta oyunda 2500-2800ms
-  const baseMs =
-    pieceCount <= 12
-      ? 1850
-      : pieceCount <= 22
-        ? 2300
-        : 2650;
+  const baseMs = pieceCount <= 12 ? 1850 : pieceCount <= 22 ? 2300 : 2650;
   const movetimeMs =
     playStyle === 'ruthless' ? Math.min(2800, baseMs + 150) : baseMs;
 
@@ -322,16 +295,13 @@ export function planEvilMittensSearchSpec(params: {
 }
 
 export interface CatAndMouseGateParams {
-  playStyle: EvilMittensPlayStyle;
+  playStyle: DemonBotPlayStyle;
   botEvalCp: number;
   halfmoveClock: number;
   remainingBotTimeMs: number | null;
   catAndMouseStreak: number;
 }
 
-/**
- * Kedi-Fare fazının aktive olup olamayacağını tüm yenilmezlik kilitleriyle denetler.
- */
 export function shouldActivateCatAndMouse(
   params: CatAndMouseGateParams
 ): boolean {
@@ -357,9 +327,6 @@ export function shouldActivateCatAndMouse(
   return true;
 }
 
-/**
- * Mevcut konumda at veya fil terfisiyle 1 hamlede mat varsa döndürür (Final Şov).
- */
 export function findUnderpromotionMate(fen: string): MoveAttempt | null {
   try {
     const chess = new Chess(fen);
@@ -386,7 +353,7 @@ export interface CatAndMouseSelectionResult {
   move: MoveAttempt;
   usedCatAndMouse: boolean;
   nextCatAndMouseStreak: number;
-  eventTag: EvilMittensEvent | null;
+  eventTag: DemonBotEvent | null;
   selectedLineScore: EvalScore;
 }
 
@@ -417,18 +384,13 @@ function countBotQueens(chess: Chess, botColor: PieceColor): number {
   return count;
 }
 
-/**
- * Faz 3 — Kedi-Fare / İşkence Seçici.
- * Sert yenilmezlik kilitleri (0 pat, 0 tekrar, 0 yetersiz materyal, >= +450cp) altındaki
- * güvenli adaylar arasından en zorbalayan hamleyi seçer; güvenli aday yoksa #1 Stockfish hamlesine döner.
- */
 export function selectCatAndMouseMove(params: {
   fen: string;
   historyFens: readonly string[];
   lines: readonly PvLine[];
   bestMoveUci: string;
   botColor: PieceColor;
-  playStyle: EvilMittensPlayStyle;
+  playStyle: DemonBotPlayStyle;
   halfmoveClock?: number;
   remainingBotTimeMs: number | null;
   catAndMouseStreak: number;
@@ -452,7 +414,6 @@ export function selectCatAndMouseMove(params: {
   const primaryScore: EvalScore = primaryLine?.score ?? { type: 'cp', value: 0 };
   const primaryBotCp = evalScoreToBotCp(primaryScore, botColor);
 
-  // Acımasız modda Kedi-Fare veya şov hamlesi asla devreye girmez
   if (playStyle === 'ruthless') {
     if (!fallbackAttempt) return null;
     return {
@@ -464,7 +425,6 @@ export function selectCatAndMouseMove(params: {
     };
   }
 
-  // Final Şov kontrolü: Tur limiti dolduğunda veya zaten 1 hamlede mat oynanacaksa at/fil terfisiyle mat varsa seç!
   const primaryMateIn = getBotMateInMoves(primaryScore, botColor);
   const canTryFinalShow =
     catAndMouseStreak >= CAT_AND_MOUSE_MAX_STREAK || primaryMateIn === 1;
@@ -484,7 +444,6 @@ export function selectCatAndMouseMove(params: {
     }
   }
 
-  // Kedi-Fare kapısı kapalıysa anında #1 en iyi Stockfish hamlesi
   if (
     !shouldActivateCatAndMouse({
       playStyle,
@@ -522,8 +481,7 @@ export function selectCatAndMouseMove(params: {
 
   const oppPiecesBefore = countNonKingOpponentPieces(baseChess, oppColor);
   const botQueensBefore = countBotQueens(baseChess, botColor);
-  const hasQuickMateAvailable =
-    primaryMateIn !== null && primaryMateIn <= 2;
+  const hasQuickMateAvailable = primaryMateIn !== null && primaryMateIn <= 2;
 
   interface ScoredCandidate {
     attempt: MoveAttempt;
@@ -541,7 +499,6 @@ export function selectCatAndMouseMove(params: {
     const attempt = parseUci(line.bestMoveUci);
     if (!attempt) continue;
 
-    // KİLİT 3: Aday değerlendirmesi bot lehine >= +450 cp olmalı (ve rakibe mat vermemeli)
     const candBotCp = evalScoreToBotCp(line.score, botColor);
     if (candBotCp < CAT_AND_MOUSE_MIN_CANDIDATE_CP) continue;
 
@@ -560,7 +517,6 @@ export function selectCatAndMouseMove(params: {
 
     const isCheckmate = sim.isCheckmate();
 
-    // KİLİT 1: Pat, beraberlik veya yetersiz materyal KESİNLİKLE elenir
     if (
       !isCheckmate &&
       (sim.isStalemate() || sim.isDraw() || sim.isInsufficientMaterial())
@@ -568,7 +524,6 @@ export function selectCatAndMouseMove(params: {
       continue;
     }
 
-    // KİLİT 2: Aday sonrası normalize pozisyon anahtarı geçmişte >= 1 kez görüldüyse elenir
     const nextKey = normalizePositionKey(sim.fen());
     if ((historyCounts.get(nextKey) ?? 0) >= 1) {
       continue;
@@ -591,7 +546,6 @@ export function selectCatAndMouseMove(params: {
     if (isUnderpromoMate) {
       tauntScore += 200;
     } else {
-      // +35: Rakibin kalan taşlarından birini süpürmek (çıplak şaha indirme)
       if (executed.captured) {
         tauntScore += 35;
         if (executed.captured !== 'p') {
@@ -599,7 +553,6 @@ export function selectCatAndMouseMove(params: {
         }
       }
 
-      // +30: Ekstra vezir terfisi veya 7. yataya geçen terfi adayı piyon
       if (isQueenPromo || isSeventhRankPawnPush) {
         tauntScore += 30;
         if (isExtraQueen) {
@@ -607,18 +560,19 @@ export function selectCatAndMouseMove(params: {
         }
       }
 
-      // +25: Rakibin yasal hamle sayısını 1-4 arasına sıkıştıran boğucu hamle (pat olmadan)
       if (!isCheckmate && oppLegalCount >= 1 && oppLegalCount <= 4) {
         tauntScore += 25;
       }
 
-      // +20: Mate in 1-2 yerine hâlâ ezici kazanç (+900cp veya Mate in 4+) ile oyunu kontrollü uzatmak
       const prolongsSafely =
         !isCheckmate &&
         (candMateIn === null ? candBotCp >= 900 : candMateIn >= 4);
       if (
         prolongsSafely &&
-        (hasQuickMateAvailable || oppPiecesBefore > 0 || isQueenPromo || isSeventhRankPawnPush)
+        (hasQuickMateAvailable ||
+          oppPiecesBefore > 0 ||
+          isQueenPromo ||
+          isSeventhRankPawnPush)
       ) {
         tauntScore += 20;
       }
@@ -635,7 +589,6 @@ export function selectCatAndMouseMove(params: {
     });
   }
 
-  // Güvenli aday kalmadıysa anında #1 en iyi Stockfish hamlesine düş
   if (safeCandidates.length === 0) {
     if (!fallbackAttempt) return null;
     return {
@@ -647,7 +600,6 @@ export function selectCatAndMouseMove(params: {
     };
   }
 
-  // En yüksek zorbalama puanlı güvenli adayı seç; eşitlikte daha yüksek bot eval'i ve daha iyi MultiPV
   safeCandidates.sort((a, b) => {
     if (b.tauntScore !== a.tauntScore) return b.tauntScore - a.tauntScore;
     if (b.candBotCp !== a.candBotCp) return b.candBotCp - a.candBotCp;
@@ -655,7 +607,7 @@ export function selectCatAndMouseMove(params: {
   });
 
   const chosen = safeCandidates[0];
-  const eventTag: EvilMittensEvent = chosen.isUnderpromoMate
+  const eventTag: DemonBotEvent = chosen.isUnderpromoMate
     ? 'underpromotion_mate'
     : chosen.isExtraQueen
       ? 'extra_queen'
@@ -670,18 +622,11 @@ export function selectCatAndMouseMove(params: {
   };
 }
 
-/**
- * Faz 4 — Psikolojik Tempo Planlayıcı.
- * - Kalan süre < 30 sn ise yapay gecikme = 0 ms
- * - Oyuncu blunder yaptıysa 120–260 ms anlık ceza
- * - Kolay/tek yasal hamlede ara sıra (%25) 1100–1900 ms sahte tereddüt (cat_and_mouse)
- * - Normal pozisyonlarda minimum 350 ms doğal taban
- */
 export function computePsychologicalDelayMs(params: {
   remainingBotTimeMs: number | null;
   playerBlundered: boolean;
   legalMoveCount: number;
-  playStyle: EvilMittensPlayStyle;
+  playStyle: DemonBotPlayStyle;
   elapsedMs: number;
   rng?: () => number;
   skipDelay?: boolean;
@@ -698,7 +643,6 @@ export function computePsychologicalDelayMs(params: {
 
   if (skipDelay) return 0;
 
-  // Süreli maçta kalan süre < 30 saniye iken sıfır yapay gecikme
   if (remainingBotTimeMs !== null && remainingBotTimeMs < 30_000) {
     return 0;
   }
@@ -706,14 +650,12 @@ export function computePsychologicalDelayMs(params: {
   let targetTotalMs = 350;
 
   if (playerBlundered) {
-    // Anlık blunder cezası: 120–260 ms
     targetTotalMs = 120 + Math.floor(rng() * 141);
   } else if (
     playStyle === 'cat_and_mouse' &&
     legalMoveCount <= 2 &&
     rng() < 0.25
   ) {
-    // Sahte tereddüt: 1100–1900 ms
     targetTotalMs = 1100 + Math.floor(rng() * 801);
   }
 

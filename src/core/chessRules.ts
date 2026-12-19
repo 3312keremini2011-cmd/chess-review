@@ -146,16 +146,16 @@ export function evaluateGameResult(
   if (overrideEnd) {
     const defaultMessage =
       overrideEnd.reason === 'draw_agreement'
-        ? 'Beraberlik — Karşılıklı anlaşma'
+        ? 'Draw — By agreement'
         : overrideEnd.reason === 'timeout'
           ? overrideEnd.winner === 'w'
-            ? 'Süre Bitti — Beyaz kazandı'
+            ? 'Time Out — White wins'
             : overrideEnd.winner === 'b'
-              ? 'Süre Bitti — Siyah kazandı'
-              : 'Beraberlik — Süre bitti'
+              ? 'Time Out — Black wins'
+              : 'Draw — Time expired'
           : overrideEnd.winner === 'w'
-            ? 'Siyah pes etti — Beyaz kazandı'
-            : 'Beyaz pes etti — Siyah kazandı';
+            ? 'Black resigned — White wins'
+            : 'White resigned — Black wins';
 
     return {
       status: 'finished',
@@ -173,8 +173,8 @@ export function evaluateGameResult(
       reason: 'resignation',
       message:
         resignedBy === 'w'
-          ? 'Beyaz pes etti — Siyah kazandı'
-          : 'Siyah pes etti — Beyaz kazandı',
+          ? 'White resigned — Black wins'
+          : 'Black resigned — White wins',
     };
   }
 
@@ -188,7 +188,7 @@ export function evaluateGameResult(
       winner,
       reason: 'checkmate',
       message:
-        winner === 'w' ? 'Şah Mat — Beyaz kazandı' : 'Şah Mat — Siyah kazandı',
+        winner === 'w' ? 'Checkmate — White wins' : 'Checkmate — Black wins',
     };
   }
 
@@ -197,7 +197,7 @@ export function evaluateGameResult(
       status: 'finished',
       winner: 'draw',
       reason: 'stalemate',
-      message: 'Beraberlik — Pat',
+      message: 'Draw — Stalemate',
     };
   }
 
@@ -206,11 +206,11 @@ export function evaluateGameResult(
       status: 'finished',
       winner: 'draw',
       reason: 'insufficient_material',
-      message: 'Beraberlik — Yetersiz materyal',
+      message: 'Draw — Insufficient material',
     };
   }
 
-  // 3 kez konum tekrarı (FEN'in ilk 4 alanı: tahta, sıra, rok, en passant)
+  // Threefold repetition (first 4 FEN fields: placement, turn, castling, en passant)
   if (historyFens && historyFens.length > 0) {
     const normalizeKey = (f: string) => f.split(' ').slice(0, 4).join(' ');
     const currentKey = normalizeKey(fen);
@@ -223,19 +223,19 @@ export function evaluateGameResult(
         status: 'finished',
         winner: 'draw',
         reason: 'threefold_repetition',
-        message: 'Beraberlik — Üç kez konum tekrarı',
+        message: 'Draw — Threefold repetition',
       };
     }
   }
 
-  // 50 hamle kuralı (halfmove clock >= 100)
+  // Fifty-move rule (halfmove clock >= 100)
   const halfMoveClock = Number(fen.split(' ')[4] ?? 0);
   if (halfMoveClock >= 100) {
     return {
       status: 'finished',
       winner: 'draw',
       reason: 'fifty_move_rule',
-      message: 'Beraberlik — 50 hamle kuralı',
+      message: 'Draw — 50-move rule',
     };
   }
 
@@ -244,7 +244,7 @@ export function evaluateGameResult(
       status: 'finished',
       winner: 'draw',
       reason: 'draw',
-      message: 'Beraberlik',
+      message: 'Draw',
     };
   }
 
@@ -450,10 +450,10 @@ function inferOverrideFromHeaders(
     const reason: 'timeout' | 'resignation' = isTimeout
       ? 'timeout'
       : 'resignation';
-    const winnerLabel = winner === 'w' ? 'Beyaz' : 'Siyah';
+    const winnerLabel = winner === 'w' ? 'White' : 'Black';
     const message = isTimeout
-      ? `Süre Bitti — ${winnerLabel} kazandı`
-      : `${winner === 'w' ? 'Siyah' : 'Beyaz'} pes etti — ${winnerLabel} kazandı`;
+      ? `Time Out — ${winnerLabel} wins`
+      : `${winner === 'w' ? 'Black' : 'White'} resigned — ${winnerLabel} wins`;
     return { winner, reason, message };
   }
 
@@ -461,7 +461,7 @@ function inferOverrideFromHeaders(
     return {
       winner: 'draw',
       reason: 'draw_agreement',
-      message: 'Beraberlik — Karşılıklı anlaşma',
+      message: 'Draw — By agreement',
     };
   }
 
@@ -578,11 +578,11 @@ export function exportGameToPgn(
       : metadata?.resultHeader || '*';
 
   const headerLines: string[] = [
-    `[Event "${metadata?.event || 'Satranç Oyunu'}"]`,
-    `[Site "Satranç & Game Review"]`,
+    `[Event "${metadata?.event || 'BriChess Match'}"]`,
+    `[Site "BriChess"]`,
     `[Date "${metadata?.date || today}"]`,
-    `[White "${metadata?.whiteName || 'Beyaz'}"]`,
-    `[Black "${metadata?.blackName || 'Siyah'}"]`,
+    `[White "${metadata?.whiteName || 'White'}"]`,
+    `[Black "${metadata?.blackName || 'Black'}"]`,
     `[Result "${resultTag}"]`,
   ];
 

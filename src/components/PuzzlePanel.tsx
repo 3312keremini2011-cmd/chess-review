@@ -39,25 +39,25 @@ export function PuzzlePanel({
   onBackToPlay,
 }: PuzzlePanelProps) {
   return (
-    <aside className="side-panel" aria-label="Taktik bulmaca paneli">
+    <aside className="side-panel" aria-label="Tactical puzzles panel">
       <header className="panel-header">
         <div className="panel-title-row">
-          <h1 className="panel-title">Taktik Bulmacalar</h1>
+          <h1 className="panel-title">Tactical Puzzles</h1>
           <span className="mode-pill review">
             {puzzleIndex + 1} / {totalPuzzles}
           </span>
         </div>
         <div className="status-line">
           {turnColor === 'w'
-            ? 'Beyaz oynar ve kazanır'
-            : 'Siyah oynar ve kazanır'}
+            ? 'White to move and win'
+            : 'Black to move and win'}
         </div>
       </header>
 
       <div className="puzzle-body">
         <div className="accuracy-grid">
           <div className="accuracy-card">
-            <span className="accuracy-label">Bulmaca ELO</span>
+            <span className="accuracy-label">Puzzle Elo</span>
             <span className="accuracy-value">
               {puzzleElo}
               {lastEloDelta !== null && (
@@ -72,7 +72,7 @@ export function PuzzlePanel({
             </span>
           </div>
           <div className="accuracy-card">
-            <span className="accuracy-label">Seri</span>
+            <span className="accuracy-label">Streak</span>
             <span className="accuracy-value">{puzzleStreak}</span>
           </div>
         </div>
@@ -82,24 +82,23 @@ export function PuzzlePanel({
             <strong>{puzzle.title}</strong>
             <span className="tag-pill">{puzzle.rating} ELO</span>
           </div>
-          <div className="puzzle-theme-line">Tema: {puzzle.theme}</div>
+          <div className="puzzle-theme-line">Theme: {puzzle.theme}</div>
         </div>
 
-        {/* Sabit alan rezervasyonu: geri bildirim gelince alt butonlar kaymaz */}
         <div className="puzzle-feedback-slot">
           {status === 'solved' && (
             <div className="puzzle-feedback solved" role="status">
-              Tebrikler! Bulmacayı doğru çözdünüz.
+              Nice! You solved the puzzle.
             </div>
           )}
           {status === 'wrong' && (
             <div className="puzzle-feedback wrong" role="alert">
-              Yanlış hamle — tekrar deneyin veya ipucu alın.
+              Not quite — try again or use a hint.
             </div>
           )}
           {showHintText && status !== 'solved' && (
             <div className="puzzle-feedback hint" role="status">
-              İpucu: {puzzle.hintText}
+              Hint: {puzzle.hintText}
             </div>
           )}
         </div>
@@ -112,7 +111,7 @@ export function PuzzlePanel({
             className="btn btn-primary btn-with-icon"
             onClick={onNextPuzzle}
           >
-            <span>Sonraki Bulmaca</span>
+            <span>Next Puzzle</span>
             <NextMoveIcon size={15} />
           </button>
         ) : (
@@ -123,10 +122,10 @@ export function PuzzlePanel({
               onClick={onRequestHint}
             >
               <HintIcon size={14} />
-              <span>İpucu</span>
+              <span>Hint</span>
             </button>
             <button type="button" className="btn" onClick={onShowSolution}>
-              Çözümü Göster
+              Show Solution
             </button>
           </div>
         )}
@@ -138,7 +137,7 @@ export function PuzzlePanel({
             onClick={onPrevPuzzle}
           >
             <PrevMoveIcon size={15} />
-            <span>Önceki</span>
+            <span>Previous</span>
           </button>
           <button
             type="button"
@@ -146,12 +145,12 @@ export function PuzzlePanel({
             onClick={onRetry}
           >
             <UndoIcon size={14} />
-            <span>Sıfırla</span>
+            <span>Reset</span>
           </button>
         </div>
 
         <button type="button" className="btn" onClick={onBackToPlay}>
-          Oyuna Dön
+          Back to Board
         </button>
       </div>
     </aside>
