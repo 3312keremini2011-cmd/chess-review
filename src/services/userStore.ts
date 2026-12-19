@@ -582,7 +582,7 @@ export function loadBoardTheme(): BoardThemeId {
   ) {
     return val;
   }
-  return 'midnight';
+  return 'amber';
 }
 
 export function saveBoardTheme(theme: BoardThemeId): void {

@@ -12,10 +12,10 @@ const MOOD_COLORS: Record<
   { border: string; glow: string; eye: string; core: string }
 > = {
   innocent: {
-    border: '#8b5cf6',
-    glow: '#a78bfa',
-    eye: '#38bdf8',
-    core: '#f0f9ff',
+    border: '#f0a420',
+    glow: '#f4b338',
+    eye: '#f5ab29',
+    core: '#fffbeb',
   },
   smug: {
     border: '#f97316',
@@ -24,10 +24,10 @@ const MOOD_COLORS: Record<
     core: '#fff7ed',
   },
   troll: {
-    border: '#a855f7',
-    glow: '#c084fc',
-    eye: '#e879f9',
-    core: '#fdf4ff',
+    border: '#e37e32',
+    glow: '#f0a420',
+    eye: '#f7b53b',
+    core: '#fffbeb',
   },
   predator: {
     border: '#ef4444',

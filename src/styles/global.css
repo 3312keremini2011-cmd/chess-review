@@ -1615,7 +1615,7 @@ button:disabled {
 }
 
 .coach-card.mood-book .coach-avatar-frame {
-  border-color: #8b5cf6;
+  border-color: var(--badge-book);
 }
 
 .coach-card.mood-inaccuracy .coach-avatar-frame {
@@ -5593,10 +5593,7 @@ dialog.modal-dialog.modal-lg {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  background:
-    radial-gradient(640px 320px at 50% -60px, rgba(139, 92, 246, 0.16), transparent 70%),
-    radial-gradient(480px 260px at 85% 15%, rgba(34, 211, 238, 0.08), transparent 70%),
-    var(--bg-page);
+  background: var(--bg-page);
   overflow-x: clip;
 }
 
@@ -5622,23 +5619,22 @@ dialog.modal-dialog.modal-lg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 14px;
-  border-radius: 999px;
+  padding: 5px 12px;
+  border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--accent-text);
-  background: rgba(139, 92, 246, 0.12);
-  border: 1px solid rgba(139, 92, 246, 0.34);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
 }
 
 .hub-pulse-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent-cyan, #22d3ee);
-  box-shadow: 0 0 10px var(--accent-cyan, #22d3ee);
+  background: var(--accent);
 }
 
 .hub-hero-title {
@@ -5646,15 +5642,12 @@ dialog.modal-dialog.modal-lg {
   font-size: clamp(1.7rem, 4.4vw, 2.65rem);
   font-weight: 800;
   line-height: 1.12;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
 }
 
 .hub-accent-grad {
-  background: linear-gradient(110deg, #a78bfa 0%, #22d3ee 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent-text);
 }
 
 .hub-hero-sub {
@@ -5665,24 +5658,23 @@ dialog.modal-dialog.modal-lg {
   color: var(--text-secondary);
 }
 
-/* Segmented Capsule Mode Switcher */
+/* Segmented Mode Switcher */
 .hub-segmented-capsule {
   display: inline-grid;
   grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  padding: 5px;
+  gap: 4px;
+  padding: 4px;
   margin-top: 6px;
   width: min(100%, 400px);
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-subtle);
 }
 
 .hub-seg-tab {
   min-height: 44px;
   padding: 0 16px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -5696,22 +5688,22 @@ dialog.modal-dialog.modal-lg {
   transition:
     background-color var(--dur-fast) var(--ease-ui),
     color var(--dur-fast) var(--ease-ui),
-    border-color var(--dur-fast) var(--ease-ui),
-    box-shadow var(--dur-fast) var(--ease-ui);
+    border-color var(--dur-fast) var(--ease-ui);
 }
 
 .hub-seg-tab:hover {
   color: var(--text-primary);
+  background: var(--bg-hover);
 }
 
 .hub-seg-tab.active {
-  background: linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%);
-  border-color: rgba(196, 181, 253, 0.45);
-  color: #ffffff;
-  box-shadow: 0 4px 18px rgba(139, 92, 246, 0.42);
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  color: var(--accent-on);
+  box-shadow: inset 0 -2px 0 var(--accent-edge);
 }
 
-/* Glass Cards */
+/* Hub Cards (Minimal Chess.com Warm Surface) */
 .hub-roast-grid,
 .hub-bots-shell {
   display: flex;
@@ -5723,23 +5715,16 @@ dialog.modal-dialog.modal-lg {
 .hub-glass-card {
   min-width: 0;
   padding: clamp(16px, 2.6vw, 24px);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
-  background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
 .hub-glass-card--hero {
-  border-color: rgba(139, 92, 246, 0.34);
-  box-shadow:
-    0 0 0 1px rgba(139, 92, 246, 0.12),
-    0 18px 44px rgba(0, 0, 0, 0.36);
+  border-color: var(--border-strong);
 }
 
 .hub-card-head {
@@ -5760,10 +5745,10 @@ dialog.modal-dialog.modal-lg {
 .hub-mini-coach {
   width: 48px;
   height: 48px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   padding: 2px;
   background: var(--bg-elevated);
-  border: 1.5px solid rgba(139, 92, 246, 0.5);
+  border: 1px solid var(--border-strong);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5791,8 +5776,8 @@ dialog.modal-dialog.modal-lg {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
 }
@@ -5800,7 +5785,7 @@ dialog.modal-dialog.modal-lg {
 .hub-pill-btn {
   min-height: 36px;
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-xs);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -5812,26 +5797,30 @@ dialog.modal-dialog.modal-lg {
   gap: 6px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all var(--dur-fast) var(--ease-ui);
+  transition:
+    background-color var(--dur-fast) var(--ease-ui),
+    color var(--dur-fast) var(--ease-ui),
+    border-color var(--dur-fast) var(--ease-ui);
 }
 
 .hub-pill-btn--lg {
   min-height: 44px;
   flex: 1 1 0;
   padding: 0 14px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border-color: var(--border-subtle);
 }
 
 .hub-pill-btn:hover {
   color: var(--text-primary);
+  background: var(--bg-hover);
 }
 
 .hub-pill-btn.active {
-  background: rgba(139, 92, 246, 0.22);
-  border-color: rgba(139, 92, 246, 0.65);
-  color: var(--text-primary);
-  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.22);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .hub-username-form {
@@ -5842,21 +5831,20 @@ dialog.modal-dialog.modal-lg {
 
 .hub-text-input {
   width: 100%;
-  min-height: 48px;
-  padding: 10px 16px;
-  border-radius: 14px;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
   font-size: 15px;
   font-weight: 500;
-  transition: border-color var(--dur-fast) var(--ease-ui), box-shadow var(--dur-fast) var(--ease-ui);
+  transition: border-color var(--dur-fast) var(--ease-ui);
 }
 
 .hub-text-input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.24);
 }
 
 .hub-roast-cta-row {
@@ -5869,8 +5857,8 @@ dialog.modal-dialog.modal-lg {
 .hub-cta-secondary,
 .hub-start-match-cta {
   min-height: 46px;
-  padding: 0 20px;
-  border-radius: 999px;
+  padding: 0 18px;
+  border-radius: var(--radius-sm);
   font-size: 13.5px;
   font-weight: 700;
   display: inline-flex;
@@ -5879,24 +5867,22 @@ dialog.modal-dialog.modal-lg {
   gap: 8px;
   cursor: pointer;
   transition:
-    transform var(--dur-fast) var(--ease-ui),
-    box-shadow var(--dur-fast) var(--ease-ui),
     background-color var(--dur-fast) var(--ease-ui),
-    border-color var(--dur-fast) var(--ease-ui);
+    border-color var(--dur-fast) var(--ease-ui),
+    color var(--dur-fast) var(--ease-ui);
 }
 
 .hub-cta-primary,
 .hub-start-match-cta {
-  border: 1px solid rgba(196, 181, 253, 0.45);
-  background: linear-gradient(135deg, #7c3aed 0%, #8b5cf6 60%, #06b6d4 140%);
-  color: #ffffff;
-  box-shadow: 0 8px 24px rgba(124, 58, 237, 0.38);
+  border: 1px solid var(--accent-edge);
+  background: var(--accent);
+  color: var(--accent-on);
+  box-shadow: 0 2px 0 var(--accent-edge);
 }
 
 .hub-cta-primary:hover:not(:disabled),
 .hub-start-match-cta:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 28px rgba(124, 58, 237, 0.5);
+  background: var(--accent-hover);
 }
 
 .hub-cta-primary:disabled,
@@ -5906,14 +5892,14 @@ dialog.modal-dialog.modal-lg {
 }
 
 .hub-cta-secondary {
-  border: 1px solid rgba(34, 211, 238, 0.42);
-  background: rgba(34, 211, 238, 0.1);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
   color: var(--text-primary);
 }
 
 .hub-cta-secondary:hover:not(:disabled) {
-  background: rgba(34, 211, 238, 0.18);
-  border-color: rgba(34, 211, 238, 0.7);
+  background: var(--bg-hover);
+  border-color: var(--accent);
 }
 
 .hub-quick-row {
@@ -5932,7 +5918,7 @@ dialog.modal-dialog.modal-lg {
 .hub-chip-btn {
   min-height: 34px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
@@ -5942,7 +5928,10 @@ dialog.modal-dialog.modal-lg {
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: all var(--dur-fast) var(--ease-ui);
+  transition:
+    background-color var(--dur-fast) var(--ease-ui),
+    color var(--dur-fast) var(--ease-ui),
+    border-color var(--dur-fast) var(--ease-ui);
 }
 
 .hub-chip-btn:hover {
@@ -5978,12 +5967,12 @@ dialog.modal-dialog.modal-lg {
 }
 
 .hub-platform-tag {
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
   font-size: 11px;
   font-weight: 700;
-  background: rgba(139, 92, 246, 0.18);
-  border: 1px solid rgba(139, 92, 246, 0.45);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
   color: var(--accent-text);
 }
 
@@ -5999,7 +5988,7 @@ dialog.modal-dialog.modal-lg {
   width: 100%;
   min-height: 52px;
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-primary);
@@ -6056,7 +6045,7 @@ dialog.modal-dialog.modal-lg {
 .hub-pgn-textarea {
   width: 100%;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
@@ -6069,7 +6058,6 @@ dialog.modal-dialog.modal-lg {
 .hub-pgn-textarea:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.22);
 }
 
 .hub-pgn-footer {
@@ -6091,7 +6079,7 @@ dialog.modal-dialog.modal-lg {
   font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--text-secondary);
 }
 
@@ -6104,7 +6092,7 @@ dialog.modal-dialog.modal-lg {
 .hub-persona-card {
   min-height: 82px;
   padding: 12px;
-  border-radius: 16px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-primary);
@@ -6115,37 +6103,28 @@ dialog.modal-dialog.modal-lg {
   cursor: pointer;
   transition:
     border-color var(--dur-fast) var(--ease-ui),
-    box-shadow var(--dur-fast) var(--ease-ui),
-    transform var(--dur-fast) var(--ease-ui),
     background-color var(--dur-fast) var(--ease-ui);
 }
 
 .hub-persona-card:hover {
   border-color: var(--border-strong);
   background: var(--bg-hover);
-  transform: translateY(-1px);
 }
 
 .hub-persona-card.active {
   border-color: var(--accent);
-  background: rgba(139, 92, 246, 0.14);
-  box-shadow:
-    0 0 0 1px rgba(139, 92, 246, 0.45),
-    0 8px 24px rgba(139, 92, 246, 0.24);
+  background: var(--accent-soft);
 }
 
 .hub-persona-card.is-demon.active {
-  border-color: #ef4444;
-  background: rgba(239, 68, 68, 0.14);
-  box-shadow:
-    0 0 0 1px rgba(239, 68, 68, 0.5),
-    0 8px 24px rgba(239, 68, 68, 0.28);
+  border-color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .hub-persona-avatar {
   width: 58px;
   height: 58px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   flex-shrink: 0;
   display: flex;
@@ -6182,20 +6161,20 @@ dialog.modal-dialog.modal-lg {
 
 .hub-elo-badge {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-xs);
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
-  background: rgba(139, 92, 246, 0.2);
+  background: var(--accent-soft);
   color: var(--accent-text);
-  border: 1px solid rgba(139, 92, 246, 0.42);
+  border: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
 
 .hub-elo-badge.is-demon {
-  background: rgba(239, 68, 68, 0.22);
-  color: #fca5a5;
-  border-color: rgba(239, 68, 68, 0.55);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: var(--danger);
 }
 
 .hub-persona-tag {
@@ -6232,7 +6211,7 @@ dialog.modal-dialog.modal-lg {
 .hub-tc-pill {
   min-height: 48px;
   padding: 6px 8px;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
@@ -6242,7 +6221,13 @@ dialog.modal-dialog.modal-lg {
   justify-content: center;
   gap: 2px;
   cursor: pointer;
-  transition: all var(--dur-fast) var(--ease-ui);
+  transition:
+    border-color var(--dur-fast) var(--ease-ui),
+    background-color var(--dur-fast) var(--ease-ui);
+}
+
+.hub-tc-pill:hover {
+  background: var(--bg-hover);
 }
 
 .hub-tc-pill strong {
@@ -6257,8 +6242,7 @@ dialog.modal-dialog.modal-lg {
 
 .hub-tc-pill.active {
   border-color: var(--accent);
-  background: rgba(139, 92, 246, 0.2);
-  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.35);
+  background: var(--accent-soft);
 }
 
 .hub-tc-pill.active span {
@@ -6275,11 +6259,11 @@ dialog.modal-dialog.modal-lg {
 
 .hub-engine-spec {
   font-size: 11px;
-  padding: 3px 10px;
-  border-radius: 999px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  color: var(--accent-cyan, #22d3ee);
+  color: var(--accent-text);
 }
 
 .hub-elo-pills {
@@ -6291,7 +6275,7 @@ dialog.modal-dialog.modal-lg {
 .hub-elo-pill {
   min-height: 46px;
   padding: 6px 4px;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
@@ -6301,7 +6285,13 @@ dialog.modal-dialog.modal-lg {
   justify-content: center;
   gap: 1px;
   cursor: pointer;
-  transition: all var(--dur-fast) var(--ease-ui);
+  transition:
+    border-color var(--dur-fast) var(--ease-ui),
+    background-color var(--dur-fast) var(--ease-ui);
+}
+
+.hub-elo-pill:hover {
+  background: var(--bg-hover);
 }
 
 .hub-elo-pill strong {
@@ -6316,8 +6306,7 @@ dialog.modal-dialog.modal-lg {
 
 .hub-elo-pill.active {
   border-color: var(--accent);
-  background: rgba(139, 92, 246, 0.22);
-  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.35);
+  background: var(--accent-soft);
 }
 
 .hub-elo-pill.active span {
@@ -6332,7 +6321,7 @@ dialog.modal-dialog.modal-lg {
 
 .hub-start-match-cta {
   width: 100%;
-  min-height: 52px;
+  min-height: 50px;
   font-size: 15px;
   letter-spacing: 0.01em;
 }
@@ -6395,20 +6384,11 @@ dialog.modal-dialog.modal-lg {
   padding: 10px 12px;
   border-radius: var(--radius-md);
   background: var(--bg-panel);
-  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(139, 92, 246, 0.34);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.28),
-    0 0 0 1px rgba(139, 92, 246, 0.08);
+  border: 1px solid var(--border-subtle);
 }
 
 .coach-standalone-shell--demon {
-  border-color: rgba(239, 68, 68, 0.42);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.28),
-    0 0 0 1px rgba(239, 68, 68, 0.1);
+  border-color: var(--danger);
 }
 
 .coach-standalone-shell .coach-card {
@@ -6472,15 +6452,10 @@ dialog.modal-dialog.modal-lg {
   width: 100%;
   min-height: 40px;
   padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(34, 211, 238, 0.5);
-  background: linear-gradient(
-    135deg,
-    rgba(124, 58, 237, 0.92) 0%,
-    rgba(139, 92, 246, 0.92) 55%,
-    rgba(6, 182, 212, 0.92) 100%
-  );
-  color: #ffffff;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-edge);
+  background: var(--accent);
+  color: var(--accent-on);
   font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.01em;
@@ -6489,15 +6464,14 @@ dialog.modal-dialog.modal-lg {
   justify-content: center;
   gap: 7px;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.34);
+  box-shadow: 0 2px 0 var(--accent-edge);
   transition:
-    transform var(--dur-fast) var(--ease-ui),
-    box-shadow var(--dur-fast) var(--ease-ui);
+    background-color var(--dur-fast) var(--ease-ui),
+    border-color var(--dur-fast) var(--ease-ui);
 }
 
 .receipt-cta-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 24px rgba(124, 58, 237, 0.48);
+  background: var(--accent-hover);
 }
 
 .receipt-cta-btn--bulk {
@@ -6515,9 +6489,9 @@ dialog.modal-dialog.modal-lg {
 .receipt-side-switcher {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 999px;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
 }
@@ -6532,7 +6506,7 @@ dialog.modal-dialog.modal-lg {
 .receipt-loading {
   width: 100%;
   min-height: 300px;
-  border-radius: 16px;
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px dashed var(--border-strong);
   display: flex;
@@ -6548,9 +6522,9 @@ dialog.modal-dialog.modal-lg {
   width: min(100%, 310px);
   aspect-ratio: 9 / 16;
   height: auto;
-  border-radius: 18px;
-  border: 1px solid rgba(139, 92, 246, 0.48);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
   -webkit-touch-callout: default;
   user-select: none;
 }
@@ -6559,7 +6533,7 @@ dialog.modal-dialog.modal-lg {
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent-cyan, #22d3ee);
+  color: var(--accent-text);
   text-align: center;
 }
 

@@ -76,18 +76,18 @@ function drawEvilCoachEmblem(
 
   // Medallion
   const grad = ctx.createRadialGradient(0, -radius * 0.2, 4, 0, 0, radius);
-  grad.addColorStop(0, '#1f2340');
-  grad.addColorStop(1, '#090b14');
+  grad.addColorStop(0, '#302d28');
+  grad.addColorStop(1, '#181614');
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.fill();
   ctx.lineWidth = 4;
-  ctx.strokeStyle = isAngry ? '#ef4444' : '#8b5cf6';
+  ctx.strokeStyle = isAngry ? '#d9534f' : '#f0a420';
   ctx.stroke();
 
   // Hood silhouette
-  ctx.fillStyle = '#15192d';
+  ctx.fillStyle = '#262421';
   ctx.beginPath();
   ctx.moveTo(-radius * 0.62, radius * 0.56);
   ctx.quadraticCurveTo(-radius * 0.68, -radius * 0.45, 0, -radius * 0.72);
@@ -95,19 +95,19 @@ function drawEvilCoachEmblem(
   ctx.closePath();
   ctx.fill();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = isAngry ? '#f87171' : '#a78bfa';
+  ctx.strokeStyle = isAngry ? '#f4b2b0' : '#f4b338';
   ctx.stroke();
 
   // Dark inner face void
-  ctx.fillStyle = '#05070e';
+  ctx.fillStyle = '#12100e';
   ctx.beginPath();
   ctx.ellipse(0, radius * 0.04, radius * 0.4, radius * 0.44, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Glowing slanted eyes
-  const eyeColor = isAngry ? '#ff2a40' : '#22d3ee';
+  const eyeColor = isAngry ? '#ef4444' : '#f4b338';
   ctx.shadowColor = eyeColor;
-  ctx.shadowBlur = 14;
+  ctx.shadowBlur = 10;
   ctx.fillStyle = eyeColor;
 
   ctx.beginPath();
@@ -318,31 +318,26 @@ function drawMiniBoardSnapshot(
   const sqSize = size / 8;
 
   ctx.save();
-  // Outer board border & glow
-  ctx.shadowColor = blunderMove
-    ? 'rgba(239, 68, 68, 0.36)'
-    : 'rgba(139, 92, 246, 0.28)';
-  ctx.shadowBlur = 28;
-  drawRoundedRect(ctx, x - 6, y - 6, size + 12, size + 12, 22);
-  ctx.fillStyle = '#0f1322';
+  // Outer board border
+  drawRoundedRect(ctx, x - 6, y - 6, size + 12, size + 12, 16);
+  ctx.fillStyle = '#181614';
   ctx.fill();
-  ctx.shadowBlur = 0;
 
   ctx.lineWidth = 3;
   ctx.strokeStyle = blunderMove
-    ? 'rgba(239, 68, 68, 0.65)'
-    : 'rgba(139, 92, 246, 0.5)';
+    ? 'rgba(217, 83, 79, 0.75)'
+    : '#4c463e';
   ctx.stroke();
 
   // Clip rounded inner board
-  drawRoundedRect(ctx, x, y, size, size, 16);
+  drawRoundedRect(ctx, x, y, size, size, 12);
   ctx.clip();
 
-  // 8x8 BriChess Midnight Slate squares
+  // 8x8 BriChess Warm Amber squares
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
       const isLight = (row + col) % 2 === 0;
-      ctx.fillStyle = isLight ? '#cbd5e1' : '#39466a';
+      ctx.fillStyle = isLight ? '#f2e4c7' : '#c1863a';
       ctx.fillRect(x + col * sqSize, y + row * sqSize, sqSize + 0.5, sqSize + 0.5);
     }
   }
@@ -483,33 +478,16 @@ export async function renderEgoReceiptCanvas(
   const W = RECEIPT_WIDTH;
   const H = RECEIPT_HEIGHT;
 
-  // 1. Deep Obsidian Background + Neon Ambient Blooms
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-  bgGrad.addColorStop(0, '#070910');
-  bgGrad.addColorStop(0.5, '#0b0e1a');
-  bgGrad.addColorStop(1, '#070910');
-  ctx.fillStyle = bgGrad;
+  // 1. Minimal Warm Charcoal Background (BriChess Chess.com-inspired dark)
+  ctx.fillStyle = '#181614';
   ctx.fillRect(0, 0, W, H);
 
-  const violetGlow = ctx.createRadialGradient(W * 0.2, 220, 40, W * 0.2, 220, 520);
-  violetGlow.addColorStop(0, 'rgba(139, 92, 246, 0.26)');
-  violetGlow.addColorStop(1, 'rgba(139, 92, 246, 0)');
-  ctx.fillStyle = violetGlow;
-  ctx.fillRect(0, 0, W, H);
-
-  const cyanGlow = ctx.createRadialGradient(W * 0.84, 1520, 30, W * 0.84, 1520, 500);
-  cyanGlow.addColorStop(0, 'rgba(34, 211, 238, 0.2)');
-  cyanGlow.addColorStop(1, 'rgba(34, 211, 238, 0)');
-  ctx.fillStyle = cyanGlow;
-  ctx.fillRect(0, 0, W, H);
-
-  // Subtle dot-grid texture
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.06)';
-  for (let gx = 48; gx < W; gx += 48) {
-    for (let gy = 48; gy < H; gy += 48) {
-      ctx.fillRect(gx, gy, 2, 2);
-    }
-  }
+  // Subtle warm top band
+  const topBand = ctx.createLinearGradient(0, 0, 0, 420);
+  topBand.addColorStop(0, 'rgba(240, 164, 32, 0.08)');
+  topBand.addColorStop(1, 'rgba(240, 164, 32, 0)');
+  ctx.fillStyle = topBand;
+  ctx.fillRect(0, 0, W, 420);
 
   // 2. Main Receipt Card Frame
   const cardX = 56;
@@ -517,16 +495,16 @@ export async function renderEgoReceiptCanvas(
   const cardW = W - 112;
   const cardH = H - 128;
 
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 38);
-  ctx.fillStyle = 'rgba(15, 19, 34, 0.94)';
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
+  ctx.fillStyle = '#262421';
   ctx.fill();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(139, 92, 246, 0.44)';
+  ctx.strokeStyle = '#4c463e';
   ctx.stroke();
 
   // Ticket side notches
   for (const notchY of [315, 1665]) {
-    ctx.fillStyle = '#090b11';
+    ctx.fillStyle = '#181614';
     ctx.beginPath();
     ctx.arc(cardX, notchY, 22, 0, Math.PI * 2);
     ctx.fill();
@@ -536,7 +514,7 @@ export async function renderEgoReceiptCanvas(
 
     // Dashed receipt perforation line
     ctx.save();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.strokeStyle = '#38342e';
     ctx.lineWidth = 2;
     ctx.setLineDash([12, 10]);
     ctx.beginPath();
@@ -551,11 +529,11 @@ export async function renderEgoReceiptCanvas(
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#22d3ee';
+  ctx.fillStyle = '#f4b338';
   ctx.font = `700 24px ${FONT_MONO}`;
   ctx.fillText('EVIL COACH VERDICT · CHESS EGO RECEIPT', cardX + 184, cardY + 96);
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#f3efe8';
   ctx.font = `800 44px ${FONT_SANS}`;
   const displayHandle =
     data.playerName.length > 20
@@ -563,7 +541,7 @@ export async function renderEgoReceiptCanvas(
       : data.playerName;
   ctx.fillText(displayHandle, cardX + 184, cardY + 148);
 
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#b3aa9c';
   ctx.font = `600 25px ${FONT_MONO}`;
   const subMeta = `${data.opponentLabel}${data.actualElo ? ` · ${data.actualElo} ELO` : ''}`;
   ctx.fillText(subMeta.slice(0, 44), cardX + 184, cardY + 188);
@@ -571,13 +549,13 @@ export async function renderEgoReceiptCanvas(
   // Top-right depth pill
   const pillW = 240;
   const pillH = 44;
-  drawRoundedRect(ctx, cardX + cardW - pillW - 36, cardY + 28, pillW, pillH, 999);
-  ctx.fillStyle = 'rgba(139, 92, 246, 0.18)';
+  drawRoundedRect(ctx, cardX + cardW - pillW - 36, cardY + 28, pillW, pillH, 10);
+  ctx.fillStyle = 'rgba(240, 164, 32, 0.16)';
   ctx.fill();
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(139, 92, 246, 0.45)';
+  ctx.strokeStyle = '#b67008';
   ctx.stroke();
-  ctx.fillStyle = '#c4b5fd';
+  ctx.fillStyle = '#f4b338';
   ctx.font = `700 20px ${FONT_MONO}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -586,7 +564,7 @@ export async function renderEgoReceiptCanvas(
   // 4. Big LARP Archetype Title
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#a78bfa';
+  ctx.fillStyle = '#f4b338';
   ctx.font = `700 22px ${FONT_MONO}`;
   ctx.fillText('OFFICIAL DIAGNOSIS', W / 2, 376);
 
@@ -594,11 +572,7 @@ export async function renderEgoReceiptCanvas(
   const titleLines = wrapText(ctx, data.larpTitle.toUpperCase(), cardW - 110, 2);
   let cursorY = 448;
   for (const line of titleLines) {
-    const titleGrad = ctx.createLinearGradient(cardX + 100, cursorY - 40, cardX + cardW - 100, cursorY);
-    titleGrad.addColorStop(0, '#ffffff');
-    titleGrad.addColorStop(0.55, '#e2e8f0');
-    titleGrad.addColorStop(1, '#67e8f9');
-    ctx.fillStyle = titleGrad;
+    ctx.fillStyle = '#f3efe8';
     ctx.fillText(line, W / 2, cursorY);
     cursorY += 66;
   }
@@ -606,15 +580,15 @@ export async function renderEgoReceiptCanvas(
   // 5. Sharp 1-2 Line Roast Callout Box
   const roastBoxY = cursorY + 6;
   const roastBoxH = 148;
-  drawRoundedRect(ctx, cardX + 44, roastBoxY, cardW - 88, roastBoxH, 22);
-  ctx.fillStyle = 'rgba(23, 28, 45, 0.92)';
+  drawRoundedRect(ctx, cardX + 44, roastBoxY, cardW - 88, roastBoxH, 16);
+  ctx.fillStyle = '#302d28';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.34)';
+  ctx.strokeStyle = '#4c463e';
   ctx.stroke();
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#f1f5f9';
+  ctx.fillStyle = '#f3efe8';
   ctx.font = `600 27px ${FONT_SANS}`;
   const roastAll = [data.roastLines[0], data.roastLines[1]]
     .filter(Boolean)
@@ -642,13 +616,13 @@ export async function renderEgoReceiptCanvas(
           : data.openingAccuracyPct !== undefined
             ? `Opening ${data.openingAccuracyPct}%`
             : 'Match precision',
-      accent: data.accuracyPct >= 82 ? '#22c55e' : data.accuracyPct < 65 ? '#ef4444' : '#f59e0b',
+      accent: data.accuracyPct >= 82 ? '#74b04e' : data.accuracyPct < 65 ? '#d9534f' : '#f4b338',
     },
     {
       label: 'BLUNDERS / MISTAKES',
       value: `${data.blunders} ??`,
       sub: `${data.mistakes} Mistakes · ${data.brilliants} Brilliant`,
-      accent: data.blunders >= 2 ? '#ef4444' : data.blunders === 0 ? '#22c55e' : '#f97316',
+      accent: data.blunders >= 2 ? '#d9534f' : data.blunders === 0 ? '#74b04e' : '#e37e32',
     },
     {
       label: 'ESTIMATED ELO',
@@ -656,7 +630,7 @@ export async function renderEgoReceiptCanvas(
       sub: data.actualElo
         ? `Actual: ${data.actualElo} (${data.estimatedElo - data.actualElo >= 0 ? '+' : ''}${data.estimatedElo - data.actualElo})`
         : 'Stockfish 19 Estimate',
-      accent: '#22d3ee',
+      accent: '#f4b338',
     },
     {
       label: 'BIGGEST THROW',
@@ -664,7 +638,7 @@ export async function renderEgoReceiptCanvas(
       sub: data.biggestThrow
         ? `Eval ${data.biggestThrow.evalSwing}`
         : 'Zero major collapses',
-      accent: data.biggestThrow ? '#ff3b4a' : '#22c55e',
+      accent: data.biggestThrow ? '#d9534f' : '#74b04e',
     },
   ];
 
@@ -674,15 +648,15 @@ export async function renderEgoReceiptCanvas(
     const sx = cardX + 44 + col * (statW + gridGap);
     const sy = gridY + row * (statH + gridGap);
 
-    drawRoundedRect(ctx, sx, sy, statW, statH, 20);
-    ctx.fillStyle = 'rgba(20, 25, 42, 0.95)';
+    drawRoundedRect(ctx, sx, sy, statW, statH, 14);
+    ctx.fillStyle = '#302d28';
     ctx.fill();
     ctx.lineWidth = 1.8;
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.strokeStyle = '#38342e';
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#b3aa9c';
     ctx.font = `700 20px ${FONT_MONO}`;
     ctx.fillText(st.label, sx + 26, sy + 38);
 
@@ -690,27 +664,27 @@ export async function renderEgoReceiptCanvas(
     ctx.font = `900 44px ${FONT_MONO}`;
     ctx.fillText(st.value, sx + 26, sy + 88);
 
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = '#d6cfc2';
     ctx.font = `600 20px ${FONT_SANS}`;
     ctx.fillText(st.sub, sx + 26, sy + 118);
   });
 
-  // 7. LARP Index % Neon Meter Bar
+  // 7. LARP Index % Meter Bar
   const larpY = gridY + statH * 2 + gridGap + 24;
-  drawRoundedRect(ctx, cardX + 44, larpY, cardW - 88, 96, 20);
-  ctx.fillStyle = 'rgba(20, 25, 42, 0.95)';
+  drawRoundedRect(ctx, cardX + 44, larpY, cardW - 88, 96, 14);
+  ctx.fillStyle = '#302d28';
   ctx.fill();
   ctx.lineWidth = 1.8;
-  ctx.strokeStyle = 'rgba(139, 92, 246, 0.35)';
+  ctx.strokeStyle = '#4c463e';
   ctx.stroke();
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#d6cfc2';
   ctx.font = `800 23px ${FONT_MONO}`;
   ctx.fillText('LARP INDEX', cardX + 72, larpY + 40);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = data.larpIndexPct >= 65 ? '#ff3b4a' : '#22d3ee';
+  ctx.fillStyle = data.larpIndexPct >= 65 ? '#d9534f' : '#f4b338';
   ctx.font = `900 32px ${FONT_MONO}`;
   ctx.fillText(`${data.larpIndexPct}%`, cardX + cardW - 72, larpY + 42);
 
@@ -720,15 +694,15 @@ export async function renderEgoReceiptCanvas(
   const barW = cardW - 144;
   const barH = 18;
   drawRoundedRect(ctx, barX, barY, barW, barH, 999);
-  ctx.fillStyle = '#090b11';
+  ctx.fillStyle = '#181614';
   ctx.fill();
 
   const fillW = Math.max(24, (barW * data.larpIndexPct) / 100);
   drawRoundedRect(ctx, barX, barY, fillW, barH, 999);
   const larpGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-  larpGrad.addColorStop(0, '#22d3ee');
-  larpGrad.addColorStop(0.55, '#8b5cf6');
-  larpGrad.addColorStop(1, '#ef4444');
+  larpGrad.addColorStop(0, '#74b04e');
+  larpGrad.addColorStop(0.5, '#f0a420');
+  larpGrad.addColorStop(1, '#d9534f');
   ctx.fillStyle = larpGrad;
   ctx.fill();
 
@@ -752,7 +726,7 @@ export async function renderEgoReceiptCanvas(
 
   // Caption directly below mini-board
   ctx.textAlign = 'center';
-  ctx.fillStyle = data.biggestThrow ? '#fca5a5' : '#86efac';
+  ctx.fillStyle = data.biggestThrow ? '#f4b2b0' : '#a6dc82';
   ctx.font = `700 22px ${FONT_MONO}`;
   const boardCaption = data.biggestThrow
     ? `CRIME SCENE · ${data.biggestThrow.moveLabel} (${data.biggestThrow.evalSwing})`
@@ -762,15 +736,15 @@ export async function renderEgoReceiptCanvas(
   // 9. Footer Watermark Strip
   const footerY = 1720;
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#b3aa9c';
   ctx.font = `600 22px ${FONT_MONO}`;
   ctx.fillText('GET YOUR OWN CHESS EGO RECEIPT AT', W / 2, footerY + 14);
 
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#f4b338';
   ctx.font = `900 44px ${FONT_SANS}`;
   ctx.fillText(SITE_WATERMARK, W / 2, footerY + 68);
 
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#857c70';
   ctx.font = `600 18px ${FONT_MONO}`;
   const dateStamp = new Date().toISOString().slice(0, 10);
   ctx.fillText(`${SITE_NAME.toUpperCase()} · ${dateStamp}`, W / 2, footerY + 102);

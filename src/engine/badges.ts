@@ -12,7 +12,7 @@ export const BADGE_ORDER: MoveClassification[] = [
 ];
 
 /**
- * BriChess original move classification visual identity (distinct neon-dark palette).
+ * BriChess move classification badge metadata (warm amber/charcoal compatible palette).
  */
 export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
   book: {
@@ -21,15 +21,15 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Book Theory',
     shortLabel: 'Book',
     color: '#ffffff',
-    bgColor: '#8b5cf6',
+    bgColor: '#a88865',
   },
   brilliant: {
     id: 'brilliant',
     symbol: '!!',
     label: 'Brilliant Move',
     shortLabel: 'Brilliant',
-    color: '#04171c',
-    bgColor: '#06d6d0',
+    color: '#ffffff',
+    bgColor: '#1bada6',
   },
   great: {
     id: 'great',
@@ -37,23 +37,23 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Great Find',
     shortLabel: 'Great',
     color: '#ffffff',
-    bgColor: '#3b82f6',
+    bgColor: '#4c8ed6',
   },
   best: {
     id: 'best',
     symbol: '★',
     label: 'Best Move',
     shortLabel: 'Best',
-    color: '#051a0d',
-    bgColor: '#22c55e',
+    color: '#ffffff',
+    bgColor: '#81b64c',
   },
   good: {
     id: 'good',
     symbol: '✓',
     label: 'Solid Move',
     shortLabel: 'Good',
-    color: '#051c15',
-    bgColor: '#34d399',
+    color: '#ffffff',
+    bgColor: '#729e53',
   },
   inaccuracy: {
     id: 'inaccuracy',
@@ -61,7 +61,7 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Inaccuracy',
     shortLabel: 'Inaccuracy',
     color: '#1b1305',
-    bgColor: '#f59e0b',
+    bgColor: '#e5b53a',
   },
   mistake: {
     id: 'mistake',
@@ -69,7 +69,7 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Mistake',
     shortLabel: 'Mistake',
     color: '#ffffff',
-    bgColor: '#f97316',
+    bgColor: '#e37e32',
   },
   blunder: {
     id: 'blunder',
@@ -77,7 +77,7 @@ export const BADGE_META: Record<MoveClassification, BadgeMeta> = {
     label: 'Blunder',
     shortLabel: 'Blunder',
     color: '#ffffff',
-    bgColor: '#ef4444',
+    bgColor: '#d94646',
   },
 };
 

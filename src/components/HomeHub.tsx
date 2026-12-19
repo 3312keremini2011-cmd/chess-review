@@ -120,10 +120,10 @@ function TierBotAvatar({
 }) {
   const palette =
     tier === 'rookie'
-      ? { ring: '#22c55e', glow: '#4ade80', bg: '#0c1a16' }
+      ? { ring: '#74b04e', glow: '#8cc468', bg: '#21261d' }
       : tier === 'club'
-        ? { ring: '#38bdf8', glow: '#22d3ee', bg: '#0c1624' }
-        : { ring: '#a855f7', glow: '#c084fc', bg: '#181028' };
+        ? { ring: '#f0a420', glow: '#f4b338', bg: '#282319' }
+        : { ring: '#e37e32', glow: '#f0944d', bg: '#292019' };
 
   return (
     <svg

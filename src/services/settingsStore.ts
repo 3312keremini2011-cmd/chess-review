@@ -15,7 +15,7 @@ import {
 export const APP_SETTINGS_STORAGE_KEY = 'chess_review_settings_v1';
 
 export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = {
-  boardTheme: 'midnight',
+  boardTheme: 'amber',
   pieceStyle: 'neo',
   showCoordinates: true,
   showLegalMoves: true,

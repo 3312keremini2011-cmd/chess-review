@@ -25,12 +25,12 @@ const BOARD_THEME_OPTIONS: ReadonlyArray<{
   light: string;
   dark: string;
 }> = [
-  { id: 'midnight', label: 'Midnight', light: '#cbd5e1', dark: '#39466a' },
-  { id: 'emerald', label: 'Emerald', light: '#d8ece6', dark: '#2d6a64' },
   { id: 'amber', label: 'Amber', light: '#f2e4c7', dark: '#c1863a' },
-  { id: 'wood', label: 'Walnut', light: '#ecd9b9', dark: '#9c6844' },
-  { id: 'ocean', label: 'Ocean', light: '#dbe6f0', dark: '#3f6282' },
-  { id: 'slate', label: 'Obsidian', light: '#d8dde6', dark: '#4d576b' },
+  { id: 'wood', label: 'Walnut', light: '#ecd9b9', dark: '#a6744c' },
+  { id: 'emerald', label: 'Emerald', light: '#e2eee9', dark: '#2f7d64' },
+  { id: 'ocean', label: 'Ocean', light: '#dee4ea', dark: '#5b7991' },
+  { id: 'slate', label: 'Slate', light: '#e3e6ea', dark: '#66707d' },
+  { id: 'midnight', label: 'Midnight', light: '#cbd5e1', dark: '#39466a' },
 ];
 
 const PIECE_STYLE_OPTIONS: ReadonlyArray<{

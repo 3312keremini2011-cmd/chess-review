@@ -12,16 +12,16 @@ const MOOD_GLOW: Record<
   { ring: string; eye: string; core: string; accent: string }
 > = {
   welcome: {
-    ring: '#8b5cf6',
-    eye: '#22d3ee',
-    core: '#ecfeff',
-    accent: '#a78bfa',
+    ring: '#f0a420',
+    eye: '#f4b338',
+    core: '#fffbeb',
+    accent: '#f7b53b',
   },
   book: {
-    ring: '#8b5cf6',
-    eye: '#c4b5fd',
-    core: '#f5f3ff',
-    accent: '#a78bfa',
+    ring: '#a88865',
+    eye: '#e5c69d',
+    core: '#fcfaf5',
+    accent: '#c4a682',
   },
   brilliant: {
     ring: '#06d6d0',
@@ -84,10 +84,10 @@ const MOOD_GLOW: Record<
     accent: '#ff6b7a',
   },
   checkmate: {
-    ring: '#8b5cf6',
-    eye: '#22d3ee',
+    ring: '#f0a420',
+    eye: '#f7b53b',
     core: '#ffffff',
-    accent: '#c084fc',
+    accent: '#fde68a',
   },
 };
 

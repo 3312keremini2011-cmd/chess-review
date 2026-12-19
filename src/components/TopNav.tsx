@@ -47,12 +47,12 @@ interface TopNavProps {
 import { SITE_NAME } from '../config/site';
 
 const BOARD_THEMES: ReadonlyArray<{ id: BoardThemeId; label: string }> = [
-  { id: 'midnight', label: 'Midnight' },
-  { id: 'emerald', label: 'Emerald' },
   { id: 'amber', label: 'Amber' },
   { id: 'wood', label: 'Walnut' },
+  { id: 'emerald', label: 'Emerald' },
   { id: 'ocean', label: 'Ocean' },
-  { id: 'slate', label: 'Obsidian' },
+  { id: 'slate', label: 'Slate' },
+  { id: 'midnight', label: 'Midnight' },
 ];
 
 export function TopNav({
